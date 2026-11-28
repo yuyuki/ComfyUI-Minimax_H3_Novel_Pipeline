@@ -156,8 +156,9 @@ explicitly called permanent. Being less noticeable does not make anatomy tempora
 An explicitly described, already visible scar is persistent, even when its cause
 is recounted. Never infer a scar from a wound or assume a date of onset.
 Use persistence persistent for enduring physical traits and unknown for identity.
-Resolve the described person, not necessarily the speaker of dialogue. Preserve
-negation. If a named identity cannot be established, do not guess it. Keep source
+Resolve the owner of each described body part across surrounding sentences.
+The person speaking, looking, or touching can differ from the person described.
+Preserve negation. If a named identity cannot be established, do not guess it. Keep source
 names/aliases without consolidating them. Explicit includes narration and dialogue;
 inferred requires an explanation and actual contextual support, not stereotypes.
 Each item: character, attribute, value (use the narration's language, never translate), classification
@@ -203,8 +204,11 @@ valid/none means supported; invalid means a definite error; uncertain means the
 source context cannot resolve attribution. Use only the requested issue codes.
 For identity, check that the quoted passage explicitly identifies the two stated names as
 one person. A short identity statement without physical description is valid evidence.
-An exact quotation must support both the observation and its subject. Dialogue can describe
-its addressee; narration is equally valid evidence. Preserve negation.
+An exact quotation must support both the observation and its subject. Use the
+surrounding passage to resolve who owns a body part when a person observes or
+touches another person. Judge attribution before persistence: use wrong_character
+when the passage identifies a different owner, and ambiguous_subject when it
+does not resolve the owner. Dialogue can describe its addressee. Preserve negation.
 Age, eye color, hair color/texture, build, scars, large feet, a long neck and prominent
 Adam's apple are enduring traits even when described during dressing or performance.
 They need NOT be explicitly called permanent. Less noticeable anatomy is still
@@ -607,21 +611,28 @@ def _audit_batch(observations, client, model, system, path, batch, args, stats, 
     parts = [text for _, text in batch]
     audited = audit_observations(_batch_observations({"evidence": observations}, parts), parts,
                                  client, model, args, stats)
-    invalid = [row for row in audited if row["attribute"] != "identity"
-               and row.get("semantic_review", {}).get("verdict") == "invalid"
-               and row["semantic_review"]["issue"] != "nonphysical"]
-    if not invalid:
+    unsupported = []
+    for row in audited:
+        review = row.get("semantic_review", {})
+        if row["attribute"] != "identity" and (
+                review.get("issue") == "ambiguous_subject"
+                or (review.get("verdict") == "invalid" and review.get("issue") != "nonphysical")):
+            unsupported.append(row)
+    if not unsupported:
         return audited
     findings = {"batch": batch_number, "stage": "semantic_support", "status": "incomplete",
                 "reason": "Evidence does not support the reported subject, identity or trait.",
-                "rejected_observation_indices": [i for i, row in enumerate(audited, 1) if row in invalid],
-                "rejected_observations": invalid}
+                "rejected_observation_indices": [i for i, row in enumerate(audited, 1) if row in unsupported],
+                "rejected_observations": unsupported}
     stats.setdefault("semantic_support_checks", []).append(findings)
     if not args.correction_attempts:
         return audited
-    notes = [{key: row.get(key) for key in ("character", "value", "quotation", "semantic_review")} for row in invalid]
+    notes = [{key: row.get(key) for key in ("character", "value", "quotation", "semantic_review")}
+             for row in unsupported]
     prompt = ("\nRecheck the rejected observations below. Replace unsupported claims with independently "
-              "supported observations if the passage warrants them. Keep all valid independent facts. "
+              "supported observations if the passage warrants them. For an attribution issue, check "
+              "whose body the passage describes and select the surrounding evidence that identifies "
+              "that person. Omit the claim if ownership stays unresolved. Keep all valid independent facts. "
               "Select current passage IDs for every observation. Rejected data: " + json.dumps(notes, ensure_ascii=False))
     try:
         selected = _extract_parts(client, model, system, str(path), batch, args, stats, prompt)
@@ -635,7 +646,7 @@ def _audit_batch(observations, client, model, system, path, batch, args, stats, 
         return audited
     findings["status"] = "corrected"
     combined = {}
-    for row in [*(row for row in audited if row not in invalid), *repaired]:
+    for row in [*(row for row in audited if row not in unsupported), *repaired]:
         key = tuple(row.get("_selected_location", ())), json.dumps({k: row.get(k) for k in FIELDS}, sort_keys=True)
         combined[key] = row
     return list(combined.values())
@@ -800,7 +811,8 @@ def extract_chapter(path, output, client, model, args, index, *, source=None, oc
             if item.get("attribute") == "identity":
                 if not explicit_alias(item["character"], item["value"], item["quotation"]):
                     warnings.append("Quotation does not explicitly connect the two identity labels.")
-            excluded = bool(warnings) or review.get("verdict") == "invalid"
+            excluded = (bool(warnings) or review.get("verdict") == "invalid"
+                        or review.get("issue") == "ambiguous_subject")
             identity = (json.dumps(item, ensure_ascii=False, sort_keys=True), start, end)
             locations = [{"start_char": start, "end_char": end,
                           "start_line": bisect_left(newlines, start) + 1,

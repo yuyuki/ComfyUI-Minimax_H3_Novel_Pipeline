@@ -125,6 +125,37 @@ def test_exact_unsupported_observation_is_rechecked_and_stays_incomplete(tmp_pat
     assert chat.call_count == 4
 
 
+@pytest.mark.parametrize("repair", [True, False])
+def test_ambiguous_owner_cannot_create_a_factual_profile(tmp_path, monkeypatch, repair):
+    monkeypatch.setattr(path_access, "storage_root", lambda kind: tmp_path)
+    quote = "Luc passa la main dans les cheveux noirs d'Élise."
+    ambiguous = observation(quote, character="Luc", value="cheveux noirs")
+    corrected = {**ambiguous, "character": "Élise"}
+    stable = observation("Luc avait les yeux noisette.", character="Luc", value="yeux noisette")
+    uncertain = {"observation_index": 0, "verdict": "uncertain", "issue": "ambiguous_subject"}
+    initial_audit = verdicts([], [])
+    initial_audit["verdicts"][0] = uncertain
+    repair_audit = verdicts([]) if repair else {"verdicts": [uncertain]}
+    chat = Mock(side_effect=[{"evidence": [ambiguous, stable]}, initial_audit,
+                             {"evidence": [corrected if repair else ambiguous]}, repair_audit])
+    monkeypatch.setattr(evidence.lmstudio_json, "chat_json", with_passage_ids(chat))
+    args = settings(character_scope="all_characters")
+    diagnostics = []
+    result = evidence.extract_chapter(tmp_path / "chapter.txt", tmp_path, None, "qwen", args, 1,
+                                      source=(f"{quote} {stable['quotation']}", "normalized_utf8_text"),
+                                      diagnostics=diagnostics)
+    assert {(row["character"], row["value"]) for row in result["evidence"]} == (
+        {("Luc", "yeux noisette"), ("Élise", "cheveux noirs")} if repair else {("Luc", "yeux noisette")})
+    checks = diagnostics[0]["semantic_support_checks"]
+    assert checks[0]["status"] == ("corrected" if repair else "incomplete")
+    if not repair:
+        flagged = diagnostics[0]["observations_for_review"][0]
+        assert flagged["status"] == "excluded"
+        assert flagged["semantic_review"]["issue"] == "ambiguous_subject"
+        assert diagnostics[0]["status"] == "incomplete"
+    assert chat.call_count == 4
+
+
 
 def test_audit_cancellation_propagates(monkeypatch):
     class InterruptProcessingException(RuntimeError):
