@@ -109,6 +109,11 @@ thought to its associated beat without inventing an extra action or pause.
 Before writing each beat, scan its source segments for explicitly observed physical
 details, including material, construction and surface marks. Put them in the opening
 if already shown there, or in the beat where they are shown or discovered.
+Follow unambiguous references to the same entity across sentences. If the source
+names a depicted object again by its substance, state that material in the
+object's physical description when it is shown. Separate the material established
+by that wording from any unconfirmed condition or future action in the same clause.
+An adjacent surface or a figurative comparison alone does not establish material.
 Writing stated to be present on a depicted surface is a visible feature of that
 surface, even if nobody reads it aloud or its wording is unknown. Name the support
 and describe the writing on it. Preserve every stated qualifier, including script
@@ -179,7 +184,10 @@ direction or height of a light, the degree of darkness, or an established
 position. Leave both arrays empty for faithful simplification. For each issue,
 state the concrete change needed, with a passage_id from the same sequence.
 Read every source passage for explicit physical details, even when the adaptation
-contains only the related action. For writing on a depicted surface, check that the
+contains only the related action. Check whether an unambiguous reference to a depicted
+object by its substance establishes a material that is missing from initialState or
+event. Cite the source phrase and request restoration of the established material.
+For writing on a depicted surface, check that the
 support and the writing's stated visual qualifiers survive in initialState or in the
 event where they are revealed. Reading, recognition or translation alone does not
 preserve the writing. Compare script or language, arrangement, count, spacing,

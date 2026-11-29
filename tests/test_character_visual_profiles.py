@@ -6,6 +6,7 @@ import json
 import pytest
 
 from minimax_h3_novel_pipeline.core import character_profiles as cp, character_visual_profiles as vp, path_access
+from minimax_h3_novel_pipeline.core import character_visual_integration, util, visual_designs
 from minimax_h3_novel_pipeline.nodes.character_visual_profile_generator import CharacterVisualProfileGeneratorNode as Generator
 from tests.test_character_evidence import observation
 from tests.test_character_profiles import document, plan
@@ -30,6 +31,27 @@ def cinematic(data):
     return [{'source_file': source['source_file'], 'chapter_name': source['chapter_name'],
              'sequences': [{'sequence': 1, 'source': text,
                             'adaptation': {p: text for p in ('initialState', 'event', 'endingState')}}]}]
+
+
+def test_mixed_designs_keep_manual_details_alongside_character_profile_facts(tmp_path, monkeypatch):
+    monkeypatch.setattr(path_access, 'storage_root', lambda kind: tmp_path)
+    data = consolidated()
+    result, _ = vp.generate(data, ['chapter1.txt'], tmp_path / 'visual')
+    designs = result['visual_designs']
+    profile, = designs['entities']
+    profile['added_details'] = {'eyes': 'Yeux bruns.'}
+    obj = {'global_id': 'OBJ_001', 'entity_type': 'object', 'canonical_name': 'statuette',
+           'stable_visual_description': 'Une statuette en bois.'}
+    designs['entities'].append({key: obj[key] for key in ('global_id', 'entity_type', 'canonical_name')} |
+                               {'source_facts': visual_designs.source_facts(obj),
+                                'exclude_image': False, 'added_details': {'materials': 'bronze'}})
+    path = tmp_path / 'visual/visual_designs.json'
+    util.save_json(path, designs)
+    character = {'global_id': 'CHAR_001', 'entity_type': 'character', 'canonical_name': profile['canonical_name']}
+    imported = character_visual_integration.apply(designs, cinematic(data), [character, obj], [])
+    assert imported['CHAR_001']['added_details'] == {'eyes': 'Yeux bruns.'}
+    assert character['stable_visual_description'] == profile['source_facts']['stable_visual_description']
+    assert visual_designs.load_designs(path, [character, obj])['OBJ_001']['added_details'] == {'materials': 'bronze'}
 
 
 def test_persistent_scar_cannot_disappear_from_visual_profile(tmp_path, monkeypatch):

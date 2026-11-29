@@ -189,6 +189,35 @@ def test_visual_fidelity_correction_restores_written_details_to_the_reveal(monke
     assert checkpoints[-1]["reviews"][0]["status"] == "completed"
 
 
+def test_visual_fidelity_restores_material_named_in_a_later_reference(monkeypatch):
+    source = "Ana examine la statuette. Elle nettoiera le bronze à son retour."
+    depiction = "Ana examine la statuette en bronze."
+
+    def chat(client, model, system, body, schema, *args):
+        payload = json.loads(body)
+        if schema == ca.SCHEMA:
+            assert "names a depicted object again by its substance" in system
+            correction = payload.get("correction")
+            if correction:
+                finding, = correction["findings"]
+                assert "le bronze" in finding["source_quote"]
+            return {"opening_state": [state("statuette", "Une statuette est devant Ana.")], "beats": [
+                beat(payload["last_source_id"], 3, event(depiction if correction else "Ana examine la statuette."))]}
+
+        assert "object by its substance establishes a material" in system
+        review = approved(payload)
+        scene, = payload["sequences"]
+        if depiction not in scene["adaptation"]["event"]:
+            evidence = next(row for row in scene["source_passages"] if "le bronze" in row["text"])
+            review["descriptive_checks"][0]["lost_visual_or_spatial_meaning"].append({
+                "passage_id": evidence["id"], "message": "Restore the bronze material."})
+        return review
+
+    monkeypatch.setattr(ca.lmstudio_json, "chat_json", chat)
+    scene, = run(source)["sequences"]
+    assert scene["adaptation"]["event"] == f"1. {depiction}"
+
+
 @pytest.mark.parametrize("error", ["duration", "overlapping_end", "missing_tail", "unknown_removal", "duplicate_change"])
 def test_invalid_generation_never_commits(monkeypatch, error):
     source = DELPHES.read_bytes().decode("utf-8")

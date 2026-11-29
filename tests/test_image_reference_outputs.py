@@ -190,11 +190,12 @@ def test_all_consolidation_prompts_request_source_language():
     for system in (step.RECONCILE_SYSTEM, step.AUDIT_SYSTEM, step.APPEARANCE_SYSTEM,
                    step.FACIAL_APPEARANCE_SYSTEM, step.VIEW_APPEARANCE_SYSTEM,
                    step.PICTURE_BRIEF_SYSTEM, step.AUDIO_BRIEF_SYSTEM,
-                   visual_designs.DESIGN_SYSTEM, visual_designs.CONFLICT_SYSTEM):
+                   visual_designs.DESIGN_SYSTEM):
         policy = " ".join(system.lower().split())
         assert "source language" in policy
         assert "not translate into english" in policy
         assert "json keys" in policy
+    assert "technical reasons in English" in visual_designs.CONFLICT_SYSTEM
 
 
 def test_runs_share_queue_and_advance_on_collision(output_root, monkeypatch):
@@ -760,9 +761,9 @@ def test_exclude_image_round_trips_and_preserves_audio(output_root):
         visual_designs.resolve_designs_path(path)
 
 
-@pytest.mark.parametrize("change", ["id", "duplicate", "conflict"])
-def test_bad_design_imports_fail_actionably(output_root, change):
-    item = entity()
+@pytest.mark.parametrize("change", ["id", "duplicate"])
+def test_design_import_matches_names_and_rejects_duplicate_ids(output_root, change):
+    item = character_with_wardrobe()
     design = {"global_id": item["global_id"], "canonical_name": item["canonical_name"],
               "entity_type": item["entity_type"], "source_facts": visual_designs.source_facts(item),
               "added_details": {"skin": "Gold instead of silver."}}
@@ -773,8 +774,14 @@ def test_bad_design_imports_fail_actionably(output_root, change):
                                                 "entities": [design, design] if change == "duplicate" else [design]})
     def chat(client, model, system, user, *args):
         return design_checks(user, "conflict", "color contradicts the silver source description")
-    with pytest.raises(ValueError, match="Duplicate|conflicts"):
-        visual_designs.prepare_designs(chat, None, "model", [item], options(), "designs.json")
+    if change == "duplicate":
+        with pytest.raises(ValueError, match="Duplicate"):
+            visual_designs.prepare_designs(chat, None, "model", [item], options(), "designs.json")
+    else:
+        result = visual_designs.prepare_designs(chat, None, "model", [item], options(), "designs.json")
+        design, = result["entities"]
+        assert design["global_id"] == item["global_id"]
+        assert design["added_details"] == {"skin": "Gold instead of silver."}
 
 
 def test_export_preserves_current_registry_assets(output_root):
@@ -1035,7 +1042,7 @@ def test_temporal_design_review_retries_anachronisms_and_preserves_source_priori
 
 
 def test_imported_design_is_rechecked_against_current_temporal_default(output_root):
-    item = entity()
+    item = character_with_wardrobe()
     path = output_root / "designs.json"
     util.save_json(path, {
         "schema_version": visual_designs.DESIGN_SCHEMA_VERSION,
@@ -1046,12 +1053,67 @@ def test_imported_design_is_rechecked_against_current_temporal_default(output_ro
     })
     original = path.read_bytes()
     args = options()
+    args.reference_diagnostics = []
     args.temporal_context_by_chapter = {"chapter": {"default_temporal_context": "1880", "sequences": []}}
     def chat(client, model, system, user, schema, *unused):
         assert schema is visual_designs.CONFLICT_SCHEMA
         assert json.loads(user)["temporal_context_by_chapter"] == args.temporal_context_by_chapter
         assert "BOTH generated and imported added_details" in system
         return design_checks(user, "conflict", "Digital watch is anachronistic in 1880.")
-    with pytest.raises(ValueError, match="temporal context.*1880.*Correct added_details"):
-        visual_designs.prepare_designs(chat, None, "model", [item], args, path)
+    result = visual_designs.prepare_designs(chat, None, "model", [item], args, path)
+    assert result["entities"][0]["added_details"] == {"accessories": "Digital watch."}
+    review, = args.reference_diagnostics
+    assert review["status"] == "incomplete"
+    assert "Digital watch is anachronistic in 1880." in review["message"]
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("kind,gid,field", [
+    ("character", "CHAR_001", "hair"), ("location", "LOC_001", "materials"), ("object", "OBJ_001", "materials"),
+])
+@pytest.mark.parametrize("choice", ["", "Manual appearance."])
+def test_edited_designs_reach_reference_appearance(output_root, monkeypatch, kind, gid, field, choice):
+    step = lmstudio_pipeline.load("consolidate")
+    item = character_with_wardrobe() if kind == "character" else entity(kind, gid)
+    args = options()
+    details = {field: choice} if choice else {}
+    design = {key: item[key] for key in ("global_id", "entity_type", "canonical_name")}
+    design.update(source_facts=visual_designs.source_facts(item), added_details=details)
+    path = output_root / "visual_designs.json"
+    util.save_json(path, {"schema_version": visual_designs.DESIGN_SCHEMA_VERSION,
+                         "image_style": args.image_style, "entities": [design]})
+    result = visual_designs.prepare_designs(
+        lambda client, model, system, user, *unused: design_checks(user), None, "mock", [item], args, path)
+    assert result["entities"][0]["added_details"] == details
+    args.visual_designs = {gid: result["entities"][0]}
+
+    def appearance(client, model, system, user, schema, *unused):
+        facts = json.loads(user)
+        assert facts["added_details"] == details
+        assert facts["stable_visual_description"] == item["stable_visual_description"]
+        assert "in place of any competing" in system
+        return {"appearance": choice or facts["stable_visual_description"]}
+
+    monkeypatch.setattr(step, "chat_json", appearance)
+    specs = step.build_picture_specs([item], args)
+    assert {sequence for spec in specs for sequence in spec["scene_bindings"]["chapter"]} == {1, 2, 3}
+    resolved = step.prepare_picture_appearances(None, "mock", specs, args)
+    assert set(resolved.values()) == {choice or item["stable_visual_description"]}
+
+
+def test_material_override_removes_source_material_from_normalization_and_prompt():
+    step = lmstudio_pipeline.load("consolidate")
+    item = entity("object", "OBJ_001")
+    item.update(canonical_name="Statuette en bois", aliases=["Statuette"])
+    item["visual_reference"]["common_traits"] = [
+        {"attribute": "material", "description": "bois", "scope": "intrinsic"},
+        {"attribute": "shape", "description": "forme triangulaire", "scope": "intrinsic"},
+    ]
+    args = options()
+    args.visual_designs = {"OBJ_001": {"added_details": {"materials": "bronze"}}}
+    spec = step.build_picture_specs([item], args)[0]
+    assert spec["canonical_name"] == "Statuette en bois"
+    assert spec["stable_visual_description"] == "forme triangulaire"
+    prompt = step.complete_image_prompt(spec, "", "Une statuette triangulaire en bronze.")
+    assert "image of Statuette." in prompt
+    assert "bois" not in prompt

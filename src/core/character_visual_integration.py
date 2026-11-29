@@ -99,8 +99,7 @@ def apply(designs, chapters, registry, diagnostics):
         facts = visual.source_facts(profile)
         entity.update(character_id=lid, **deepcopy(facts), ignored_character_traits=deepcopy(profile['ignored_traits']))
         blocked = set(profile['blocked_fields']) | {field_for(r['trait']) for r in profile['effective_traits']}
-        approved = {k: v for k, v in item['added_details'].items()
-                    if k in visual_designs.DESIGN_TRAITS['character'] and k not in blocked}
-        imported[gid] = {**deepcopy(item), 'source_facts': facts, 'added_details': approved,
+        imported[gid] = {**deepcopy(item), 'source_facts': facts,
+                         'profile_traits': profile['effective_traits'],
                          'blocked_design_fields': sorted(blocked)}
     return imported

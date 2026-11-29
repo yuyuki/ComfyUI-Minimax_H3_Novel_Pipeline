@@ -109,6 +109,13 @@ Consolidate References to omit the entity's picture prompts and H3 picture bindi
 The registry keeps the entity, and eligible voices still receive audio prompts.
 `image_prompts/image_prompts.json` lists the prompts for the current run.
 
+Use `added_details` in the same file to edit the reference appearance of a
+character, location or object. Each supplied field takes precedence over the
+corresponding extracted detail in image briefs. Leave it out to use the
+established appearance for that property. The source observations stay in the
+registry, and conflicts found by the import review are recorded in diagnostics.
+The default character outfit applies where the scene has no established outfit.
+
 Consolidation recompiles shared and scene-local traits after global identity
 reconciliation and duplicate audit, then integrates validated character profiles.
 Profile-derived presence can further restrict character image applicability.
