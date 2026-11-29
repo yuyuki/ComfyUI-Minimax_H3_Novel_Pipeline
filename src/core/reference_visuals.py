@@ -21,12 +21,28 @@ APPEARANCE_RULES = """Apply the image-reference rules independently to each cate
   garment or garment property. Omit temporary dirt, wetness, damage, holes and tears.
   Omit bodily appearance, injuries, marks from interactions, props and equipment.
   Timeless physical identity comes from the independent character visual profiles.
-- Objects: use intrinsic scope for explicitly described material, size, shape,
-  construction, texture, color and markings. Record material as its own attribute
-  (qualify by part when applicable). Use scene scope for established visible physical
-  conditions of the object and fixed geometry as installed or formed in the scene.
-  Retain the full spatial qualifier. Omit handling, incidental placement, tension
-  from an interaction and momentary pose.
+- Objects: scan every local sentence, including descriptions revealed during an
+  action or stated in a later sentence about the same object. Record each explicit
+  physical fact useful for recreating the object on its own: shape and geometry,
+  dimensions and proportions, color, material, construction, texture, surface
+  finish, patterns, inscriptions, wear and damage. Preserve intrinsic optical
+  properties such as reflectivity or translucency.
+  Quote only the words that describe the property; the evidence passage can also
+  contain staging. Exclude position, orientation, attachment to the set, camera,
+  illumination, shadows, handling, motion, uses and symbolic meaning. An angle
+  the object is placed at is not its shape. Exclude guesses and reported
+  expectations that the passage does not confirm.
+  For scope, use intrinsic for what an isolated depiction would retain, including
+  material, construction and existing inscriptions, even if visible just once.
+  Use scene only when the passage establishes that the object's physical condition
+  is specific to this sequence. A newly noticed detail is not a physical change.
+  Do not backdate a change that occurs during the action. Use English keys for distinct facts
+  (material, shape, dimensions, construction, surface_texture, surface_finish,
+  color, markings, markings_layout, markings_language, markings_legibility,
+  wear, damage). Qualify keys by component when the text distinguishes parts.
+  Use markings for deliberate patterns or writing and damage for physical scars.
+  Use the same key for the same property across mentions and keep complementary
+  properties separate so they can be combined without treating them as conflicts.
 - Locations: extract the visible environment, including durable terrain, architecture,
   layout, surfaces and fixed features. Use scene scope for established temporary
   conditions of the backdrop, including weather, fog and visible physical changes already present.

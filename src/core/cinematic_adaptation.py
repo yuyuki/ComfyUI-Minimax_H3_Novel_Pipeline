@@ -106,6 +106,17 @@ reactions even when the text places them in one sentence. Keep simultaneous
 details with the action they accompany. A line of speech, a reaction and a
 subsequent movement are separate beats. Attach a static description or internal
 thought to its associated beat without inventing an extra action or pause.
+For a visible object, retain explicitly observed physical details in the opening
+or the event where they are shown or discovered. Preserve specifics such as
+material, construction, surface marks and the arrangement, legibility and
+language of visible writing. Preserve explicit modifiers for count, spacing
+and alignment within an inscription or pattern. Naming the feature alone
+does not preserve its layout. When someone examines, reads or copies writing,
+describe the visible writing on the named object in that event before moving on
+to the person's reaction or use of the information. Keep the physical details
+in the same beat, without adding time. An unconfirmed report or expectation about an object's
+appearance does not establish a visible physical property. Keep such a property
+out of the visual state and events unless the prose confirms it.
 Put each spoken utterance in double quotes and preserve the original words.
 
 Each beat has its own inclusive source_end_id. Beats cover consecutive segments
@@ -166,6 +177,12 @@ for a specific fact actually conveyed by the original prose, such as the
 direction or height of a light, the degree of darkness, or an established
 position. Leave both arrays empty for faithful simplification. For each issue,
 state the concrete change needed, with a passage_id from the same sequence.
+Flag an explicit physical detail of a visible object lost from initialState and
+event, including details revealed during an action or close observation.
+Check the qualifiers of each retained detail against the source. A generic
+description of a pattern or inscription can still lose its stated alignment,
+spacing, legibility or language. Report the specific missing qualifier.
+Flag an unconfirmed expectation presented as a visible property of an object.
 Use findings for other defects. Treat a concrete paraphrase as correct whenever
 it preserves the supported meaning.
 A fact revealed later in the same passage can already be true at opening. Treat

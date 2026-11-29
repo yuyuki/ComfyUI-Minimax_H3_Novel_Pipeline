@@ -304,7 +304,7 @@ def test_progressive_prologue_references_and_restart(execution, monkeypatch, tmp
         _reference_scene(4, "Indy tient le filin qui vient de descendre.",
                          "Une tablette de pierre sort de la paroi de la crevasse."),
         _reference_scene(5, "Indy regarde la même tablette.",
-                         "Il observe ses inscriptions en grec ancien."),
+                         "Il observe ses inscriptions en grec ancien disposées en rangées parallèles."),
         _reference_scene(6, "Une lumière vacille sur une autre corde à Delphes.", "Le faisceau disparaît."),
     ]}
     calls = []
@@ -352,6 +352,9 @@ def test_progressive_prologue_references_and_restart(execution, monkeypatch, tmp
                          else ("markings", "inscriptions en grec ancien"))
             if number == 5:
                 tablet["evidence_passage_ids"].insert(0, first["id"])
+                tablet["visual_traits"].append({"attribute": "markings_layout",
+                    "description": "rangées parallèles", "scope": "intrinsic",
+                    "evidence_passage_ids": [event["id"]]})
             objects.append(tablet)
         return {"chunk_summary": "", "characters": characters, "locations": locations, "objects": objects}
 
@@ -372,7 +375,9 @@ def test_progressive_prologue_references_and_restart(execution, monkeypatch, tmp
     filin, tablette = catalog["objects"]
     assert filin["canonical_name"] == "filin" and list(filin["state_by_sequence"]) == ["3", "4"]
     assert tablette["canonical_name"] == "tablette"
-    assert {t["attribute"] for t in tablette["visual_reference"]["common_traits"]} == {"material", "markings"}
+    assert {t["attribute"]: t["description"] for t in tablette["visual_reference"]["common_traits"]} == {
+        "material": "pierre", "markings": "inscriptions en grec ancien", "markings_layout": "rangées parallèles",
+    }
     assert list(tablette["state_by_sequence"]) == ["4", "5"]
     assert "reference_id" not in json.dumps(catalog)
     diagnostics, = tmp_path.rglob("*references.diagnostics.json")
@@ -405,3 +410,118 @@ def test_atmosphere_alone_does_not_create_a_location():
         }],
     }]}
     assert cr._eligible_observations(result, {}, [])["locations"] == []
+
+
+def test_object_appearance_keeps_quoted_physical_traits_and_rejects_staging():
+    passage = {"text": "A conical bronze bell with a reflective surface is tilted downwards above a doorway. "
+                       "A mallet lies nearby."}
+
+    def trait(attribute, description):
+        return {"attribute": attribute, "description": description, "evidence_passages": [passage]}
+
+    def prop(name, *traits):
+        return {"canonical_name": name, "reference_id": "new", "presence": "visible",
+                "visual_traits": list(traits), "evidence_passages": [passage]}
+
+    material = trait("material", "bronze")
+    finish = trait("surface_finish", "reflective surface")
+    shape = trait("shape", "conical")
+    result = {"characters": [], "locations": [], "objects": [
+        prop("bell", material, finish, shape, trait("Position", "above a doorway"),
+             trait("shape", "tilted downwards")),
+        prop("mallet", trait("placement", "nearby"), trait("material", "wood")),
+    ]}
+    rejected = []
+
+    selected = cr._eligible_observations(result, {}, rejected, {"objects[0].visual_traits[4]"})
+
+    assert [item["canonical_name"] for item in selected["objects"]] == ["bell"]
+    assert selected["objects"][0]["visual_traits"] == [material, finish, shape]
+    assert rejected == [
+        "objects[0].visual_traits[3].attribute",
+        "objects[0].visual_traits[4].description",
+        "objects[1].visual_traits[0].attribute",
+        "objects[1].visual_traits[1].description",
+    ]
+
+
+def test_invalid_object_id_retains_independently_supported_appearance():
+    passage = {"text": "The brass compass lies next to the map."}
+    compass = {"canonical_name": "compass", "reference_id": "REF_00002", "presence": "visible",
+               "evidence_passages": [passage], "visual_traits": [
+                   {"attribute": "material", "description": "brass", "evidence_passages": [passage]},
+               ]}
+    result = {"characters": [], "locations": [], "objects": [compass]}
+    offered = {"REF_00001": {"kind": "objects", "name": "map", "aliases": []}}
+    rejected = []
+
+    retained, = cr._eligible_observations(result, offered, rejected)["objects"]
+
+    assert retained["reference_id"] == "unresolved"
+    assert retained["visual_traits"][0]["description"] == "brass"
+    assert rejected == ["objects[0].reference_id"]
+
+
+def test_prologue_tablet_reuses_identity_after_shape_review(execution, monkeypatch, tmp_path):
+    _, params, config = execution
+    opening = "Une tablette de pierre rectangulaire surgit de la paroi rocheuse, inclinée vers le bas."
+    scenes = [
+        _reference_scene(6, opening, "Indy se penche pour mieux voir la tablette."),
+        _reference_scene(7, opening, "La tablette porte une inscription en grec ancien en rangées parallèles."),
+    ]
+    calls = []
+
+    def chat(client, model, system, user, schema, *settings):
+        payload, end = json.JSONDecoder().raw_decode(user)
+        if schema == cr.OBJECT_SHAPE_SCHEMA:
+            assert schema["strict"]
+            calls.append("shape_review")
+            assert [item["description"] for item in payload.values()] == ["rectangulaire", "inclinée vers le bas"]
+            geometry, staging = payload
+            assert payload[staging]["evidence"] == [opening]
+            if not user[end:]:
+                return {"verdicts": [{"field": geometry, "verdict": "geometry"}]}
+            return {"verdicts": [{"field": geometry, "verdict": "geometry"}, {"field": staging, "verdict": "staging"}]}
+        assert schema == lmstudio_pipeline.load("extract").CHUNK_SCHEMA
+        sequence = payload["sequence"]
+        calls.append(sequence)
+        first, event = payload["source_passages"]
+        known = payload["known_references"]
+
+        def trait(attribute, description, passage):
+            return {"attribute": attribute, "description": description, "scope": "intrinsic",
+                    "evidence_passage_ids": [passage["id"]]}
+
+        if sequence == 6:
+            assert not known
+            traits = [trait("material", "pierre", first), trait("shape", "rectangulaire", first),
+                      trait("shape", "inclinée vers le bas", first)]
+        else:
+            assert [row["name"] for row in known] == ["tablette"]
+            traits = [trait("markings_language", "grec ancien", event),
+                      trait("markings_layout", "rangées parallèles", event)]
+        return {"chunk_summary": "", "characters": [], "locations": [], "objects": [{
+            "canonical_name": "tablette", "aliases": [], "presence": "visible", "importance": "major",
+            "reference_priority": "required", "reference_view_hints": ["front_view"],
+            "reference_id": known[0]["reference_id"] if known else "new",
+            "evidence_passage_ids": [first["id"], event["id"]], "visual_traits": traits,
+        }]}
+
+    monkeypatch.setattr(lmstudio_pipeline.load("extract"), "chat_json", chat)
+    catalogs, _ = ExtractChapterReferencesNode().run(
+        config, [{"chapter_name": "Prologue", "sequences": scenes}], **params
+    )["result"]
+
+    assert calls == [6, "shape_review", "shape_review", 7]
+    tablet, = catalogs[0]["objects"]
+    assert list(tablet["state_by_sequence"]) == ["6", "7"]
+    assert {t["attribute"]: t["description"] for t in tablet["visual_reference"]["common_traits"]} == {
+        "material": "pierre", "shape": "rectangulaire",
+        "markings_language": "grec ancien", "markings_layout": "rangées parallèles",
+    }
+    assert all(t["description"] != "inclinée vers le bas" for state in tablet["state_by_sequence"].values()
+               for observation in state["source"] for t in observation["visual_traits"])
+    diagnostics, = tmp_path.rglob("*references.diagnostics.json")
+    assert util.load_json(diagnostics)["checks"][0]["object_shape_review"]["excluded"] == {
+        "objects[0].visual_traits[2]": "staging",
+    }

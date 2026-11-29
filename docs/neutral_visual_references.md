@@ -33,11 +33,17 @@ and record rejected fields in the diagnostic sidecar.
   reference can be reused when the current passage identifies the same visible
   entity. A distinct fixture can be a prop. A constituent detail stays with its
   parent even when revealed by use. Local aliases require source-supported coreference.
-- Objects record intrinsic design such as shape, construction, color, texture,
-  markings and explicitly stated material. Established visible physical conditions
-  and fixed installed geometry are local traits. Depicted light sources retain their
-  physical design. Scene lighting, handling, incidental placement and
-  transformations taking place during the clip remain in the cinematic adaptation.
+- Objects record intrinsic design such as shape, dimensions, construction, color,
+  texture, markings and explicitly stated material. Distinct properties of an
+  inscription, such as its layout and language, use separate attribute keys.
+  Established sequence-specific physical conditions are local traits. Depicted
+  light sources retain their physical design. Placement, orientation, scene lighting,
+  handling and transformations taking place during the clip belong to the cinematic
+  adaptation. The adapter preserves explicit physical details in the opening or
+  event where they are visible, including details revealed during an action.
+  The shape review reads the quoted evidence in its original language to distinguish
+  physical geometry from staging. Unverified shape traits are withheld and reported
+  in the chapter diagnostics.
 - Depicted characters are recorded even without local appearance, and identifiable
   offscreen speakers are recorded for audio. Character observations describe only
   neutral wardrobe and footwear. Consolidation can match them to the whole-book
