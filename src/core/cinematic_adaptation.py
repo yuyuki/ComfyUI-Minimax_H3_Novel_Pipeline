@@ -106,17 +106,18 @@ reactions even when the text places them in one sentence. Keep simultaneous
 details with the action they accompany. A line of speech, a reaction and a
 subsequent movement are separate beats. Attach a static description or internal
 thought to its associated beat without inventing an extra action or pause.
-For a visible object, retain explicitly observed physical details in the opening
-or the event where they are shown or discovered. Preserve specifics such as
-material, construction, surface marks and the arrangement, legibility and
-language of visible writing. Preserve explicit modifiers for count, spacing
-and alignment within an inscription or pattern. Naming the feature alone
-does not preserve its layout. When someone examines, reads or copies writing,
-describe the visible writing on the named object in that event before moving on
-to the person's reaction or use of the information. Keep the physical details
-in the same beat, without adding time. An unconfirmed report or expectation about an object's
-appearance does not establish a visible physical property. Keep such a property
-out of the visual state and events unless the prose confirms it.
+Before writing each beat, scan its source segments for explicitly observed physical
+details, including material, construction and surface marks. Put them in the opening
+if already shown there, or in the beat where they are shown or discovered.
+Writing stated to be present on a depicted surface is a visible feature of that
+surface, even if nobody reads it aloud or its wording is unknown. Name the support
+and describe the writing on it. Preserve every stated qualifier, including script
+or language, arrangement, count, spacing, alignment and legibility. Keep the visible
+detail in the beat that reveals it, including when the prose presents it through
+someone reading, recognizing or copying it. Their reaction, reading or translation
+alone loses the appearance of the writing. Describe the feature without adding an
+action, pause or guessed wording. Exclude details that are only reported or expected
+and never confirmed, and writing the source explicitly places out of sight.
 Put each spoken utterance in double quotes and preserve the original words.
 
 Each beat has its own inclusive source_end_id. Beats cover consecutive segments
@@ -177,11 +178,13 @@ for a specific fact actually conveyed by the original prose, such as the
 direction or height of a light, the degree of darkness, or an established
 position. Leave both arrays empty for faithful simplification. For each issue,
 state the concrete change needed, with a passage_id from the same sequence.
-Flag an explicit physical detail of a visible object lost from initialState and
-event, including details revealed during an action or close observation.
-Check the qualifiers of each retained detail against the source. A generic
-description of a pattern or inscription can still lose its stated alignment,
-spacing, legibility or language. Report the specific missing qualifier.
+Read every source passage for explicit physical details, even when the adaptation
+contains only the related action. For writing on a depicted surface, check that the
+support and the writing's stated visual qualifiers survive in initialState or in the
+event where they are revealed. Reading, recognition or translation alone does not
+preserve the writing. Compare script or language, arrangement, count, spacing,
+alignment and legibility individually. Report every missing property under
+lost_visual_or_spatial_meaning in addition to any timing findings.
 Flag an unconfirmed expectation presented as a visible property of an object.
 Use findings for other defects. Treat a concrete paraphrase as correct whenever
 it preserves the supported meaning.

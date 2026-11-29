@@ -154,6 +154,41 @@ def test_semantic_repair_uses_exact_evidence_and_retains_editable_event_choice(m
     assert resolved["adaptation"]["initialState"] == resolved["adaptation"]["endingState"]
 
 
+def test_visual_fidelity_correction_restores_written_details_to_the_reveal(monkeypatch):
+    opening = "Une plaque est fixée au mur."
+    inscription = "Ana lit les deux lignes parallèles en latin sur la plaque."
+    checkpoints = []
+
+    def chat(client, model, system, body, schema, *args):
+        payload = json.loads(body)
+        if schema == ca.SCHEMA:
+            assert "Name the support" in system
+            correction = payload.get("correction")
+            if correction:
+                finding, = correction["findings"]
+                assert finding["check"] == "fidelity"
+                assert finding["source_quote"] == inscription
+            return {"opening_state": [state("plaque", opening)], "beats": [
+                beat(payload["last_source_id"], 3, event(inscription if correction else "Ana lit la plaque."))]}
+
+        assert schema == ca.REVIEW_SCHEMA
+        assert "Compare script or language, arrangement, count, spacing" in system
+        review = approved(payload)
+        scene, = payload["sequences"]
+        if inscription not in scene["adaptation"]["event"]:
+            evidence = next(row for row in scene["source_passages"] if row["text"] == inscription)
+            review["descriptive_checks"][0]["lost_visual_or_spatial_meaning"].append({
+                "passage_id": evidence["id"], "message": "Restore the two parallel lines of Latin on the plaque."})
+        return review
+
+    monkeypatch.setattr(ca.lmstudio_json, "chat_json", chat)
+    result = run(f"{opening} {inscription}", checkpoints)
+    scene, = result["sequences"]
+    assert scene["adaptation"]["initialState"] == opening
+    assert scene["adaptation"]["event"] == f"1. {inscription}"
+    assert checkpoints[-1]["reviews"][0]["status"] == "completed"
+
+
 @pytest.mark.parametrize("error", ["duration", "overlapping_end", "missing_tail", "unknown_removal", "duplicate_change"])
 def test_invalid_generation_never_commits(monkeypatch, error):
     source = DELPHES.read_bytes().decode("utf-8")

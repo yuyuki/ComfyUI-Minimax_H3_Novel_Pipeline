@@ -467,7 +467,8 @@ def test_prologue_tablet_reuses_identity_after_shape_review(execution, monkeypat
     opening = "Une tablette de pierre rectangulaire surgit de la paroi rocheuse, inclinée vers le bas."
     scenes = [
         _reference_scene(6, opening, "Indy se penche pour mieux voir la tablette."),
-        _reference_scene(7, opening, "La tablette porte une inscription en grec ancien en rangées parallèles."),
+        _reference_scene(7, "Une tablette rocheuse surgit de la paroi rocheuse, inclinée vers le bas.",
+                         "La tablette porte une inscription en grec ancien en rangées parallèles."),
     ]
     calls = []
 
@@ -497,28 +498,40 @@ def test_prologue_tablet_reuses_identity_after_shape_review(execution, monkeypat
             traits = [trait("material", "pierre", first), trait("shape", "rectangulaire", first),
                       trait("shape", "inclinée vers le bas", first)]
         else:
-            assert [row["name"] for row in known] == ["tablette"]
+            assert [row["name"] for row in known] == ["tablette de pierre"]
+            assert "Writing described on a visible object or location feature belongs to that support" in system
             traits = [trait("markings_language", "grec ancien", event),
                       trait("markings_layout", "rangées parallèles", event)]
-        return {"chunk_summary": "", "characters": [], "locations": [], "objects": [{
-            "canonical_name": "tablette", "aliases": [], "presence": "visible", "importance": "major",
+        observation = {
+            "canonical_name": "tablette rocheuse" if known else "tablette de pierre",
+            "aliases": [], "presence": "visible", "importance": "major",
             "reference_priority": "required", "reference_view_hints": ["front_view"],
             "reference_id": known[0]["reference_id"] if known else "new",
             "evidence_passage_ids": [first["id"], event["id"]], "visual_traits": traits,
-        }]}
+        }
+        if sequence == 7 and not user[end:]:
+            wrong_category = {**observation, "canonical_name": "tablette de pierre", "reference_id": "new",
+                              "reference_view_hints": []}
+            return {"chunk_summary": "", "characters": [], "locations": [wrong_category], "objects": []}
+        if sequence == 7:
+            assert "locations[0].entity_category" in user[end:]
+        return {"chunk_summary": "", "characters": [], "locations": [], "objects": [observation]}
 
     monkeypatch.setattr(lmstudio_pipeline.load("extract"), "chat_json", chat)
     catalogs, _ = ExtractChapterReferencesNode().run(
         config, [{"chapter_name": "Prologue", "sequences": scenes}], **params
     )["result"]
 
-    assert calls == [6, "shape_review", "shape_review", 7]
+    assert calls == [6, "shape_review", "shape_review", 7, 7]
+    assert catalogs[0]["locations"] == []
     tablet, = catalogs[0]["objects"]
     assert list(tablet["state_by_sequence"]) == ["6", "7"]
     assert {t["attribute"]: t["description"] for t in tablet["visual_reference"]["common_traits"]} == {
         "material": "pierre", "shape": "rectangulaire",
         "markings_language": "grec ancien", "markings_layout": "rangées parallèles",
     }
+    observation, = tablet["state_by_sequence"]["7"]["source"]
+    assert {trait["evidence"] for trait in observation["visual_traits"]} == {scenes[1]["adaptation"]["event"]}
     assert all(t["description"] != "inclinée vers le bas" for state in tablet["state_by_sequence"].values()
                for observation in state["source"] for t in observation["visual_traits"])
     diagnostics, = tmp_path.rglob("*references.diagnostics.json")

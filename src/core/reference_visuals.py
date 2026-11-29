@@ -48,6 +48,10 @@ APPEARANCE_RULES = """Apply the image-reference rules independently to each cate
   conditions of the backdrop, including weather, fog and visible physical changes already present.
   Keep different conditions at their own sequence addresses.
   Omit characters, separately tracked props, camera staging and ongoing actions.
+Writing described on a visible object or location feature belongs to that support,
+even if no wording is quoted. Quote its stated layout, language and legibility as
+separate markings_layout, markings_language and markings_legibility traits.
+Leave unstated properties out.
 In all categories, omit scene lighting from visual traits. Include depicted physical light
 sources with their own supported features. An interaction alone does not establish a visual trait. Details
 revealed during an event may be used if already applicable when the subject appears;

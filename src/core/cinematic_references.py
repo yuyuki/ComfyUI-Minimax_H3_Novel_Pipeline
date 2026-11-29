@@ -146,11 +146,21 @@ def _quoted_detail(detail, passages):
 
 def _eligible_observations(result, offered, rejected, excluded_shapes=()):
     offered_kinds = {entry["kind"] for entry in offered.values()}
+    object_names = {comparison_text(entry["name"]).casefold() for entry in offered.values()
+                    if entry["kind"] == "objects"}
+    location_names = {comparison_text(entry["name"]).casefold() for entry in offered.values()
+                      if entry["kind"] == "locations"}
+    object_only_names = object_names - location_names
     for kind in _REFERENCE_KINDS:
         seen = set()
         retained = []
         for index, row in enumerate(result[kind]):
             name = comparison_text(row["canonical_name"]).casefold()
+            if (kind == "locations" and name in object_only_names
+                    and any(reference_visuals.attribute_key(trait["attribute"]).startswith("markings_")
+                            for trait in row["visual_traits"])):
+                rejected.append(f"{kind}[{index}].entity_category")
+                continue
             traits = []
             for trait_index, trait in enumerate(row["visual_traits"]):
                 detail = comparison_text(trait["description"]).casefold().strip(" .,!?:;\"'")
@@ -264,6 +274,9 @@ def _extract_source(step, client, model, system, source_input, args, *, check=No
                              "Use 'new' for a qualifying object with no plausible offered match. Quote a locally "
                              "stated known object name. An unfamiliar name needs a local identifying "
                              "appearance detail to reuse the ID. Traits must add detail beyond a name. "
+                             "For entity_category, check known_references: a depicted object with a known "
+                             "object name belongs under objects, including when it bears writing. Quote its "
+                             "current name locally and preserve its writing traits on the object. "
                              "Omit staging from object traits, including directional placement under shape. "
                              "Reserve wardrobe attributes for characters. Check: "
                              + ", ".join(rejected))
