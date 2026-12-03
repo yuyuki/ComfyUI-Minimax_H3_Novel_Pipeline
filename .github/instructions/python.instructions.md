@@ -12,6 +12,8 @@ Python design guidance; they do not authorize a rewrite, new dependencies or
 changes to saved data, models, outputs or public contracts.
 
 - Preserve the existing `src/` layout and keep changes focused on the task.
+- Use Python 3.12 for local development when available; this does not change the
+  supported package minimum or replace compatibility checks on Python 3.10.
 - [pyproject.toml](../../pyproject.toml) currently declares Python `>=3.10` and
   Ruff's `py310` target. Use syntax and standard-library APIs available on 3.10;
   a newer local interpreter does not raise the package minimum. Do not introduce

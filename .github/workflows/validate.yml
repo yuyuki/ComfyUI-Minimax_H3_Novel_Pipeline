@@ -9,5 +9,30 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: comfy-org/node-diff@main
+      - name: Checkout PR merge
+        uses: actions/checkout@v4
+        with:
+          path: pr_repo
+      - name: Checkout base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base_repo
+      # The composite action hardcodes Python 3.10; invoke its validator directly.
+      - name: Checkout node-diff validator
+        uses: actions/checkout@v4
+        with:
+          repository: comfy-org/node-diff
+          ref: main
+          path: node-diff
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies for both revisions
+        run: python -m pip install -r base_repo/requirements.txt -r pr_repo/requirements.txt typing-extensions
+      - name: Validate nodes
+        run: python node-diff/src/validate_nodes.py base_repo pr_repo
