@@ -6,7 +6,7 @@ Dates and version bumps below describe repository history, not confirmed
 Comfy Registry publication dates. Historical features may have been replaced
 by later entries.
 
-## Unreleased
+## 3.1.0
 
 - Update GitHub checkout and Python setup actions to Node.js 24 versions.
 
