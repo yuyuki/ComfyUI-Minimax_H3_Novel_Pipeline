@@ -1,6 +1,7 @@
 # AGENTS: MiniMax H3 Novel Pipeline
 
 ## Working rules
+- When work is delegated to an agent, identify the responsible agent by name in the user-facing update and final response.
 
 ## Operational rules
 - Use Python 3.12 for the local development environment when available; the

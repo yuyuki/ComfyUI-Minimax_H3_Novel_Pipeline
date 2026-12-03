@@ -113,7 +113,7 @@ class GenerateH3PromptsNode:
                 raise ValueError("max_shots must be between 1 and 6. Set it on Generate H3 Prompts.")
             args.camera_direction = str(params.get("camera_direction", "")).strip()
             args.continue_from_last_frame = bool(params.get("continue_from_last_frame", True))
-            args.refine_camera = bool(params.get("refine_camera", False))
+            args.refine_camera = bool(params.get("refine_camera", True))
             args.camera_thinking = bool(params.get("camera_thinking", True))
             args.review_thinking = bool(params.get("review_thinking", True))
             continuity = params.get("spatial_continuity")
