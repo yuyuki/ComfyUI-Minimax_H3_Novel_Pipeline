@@ -8,6 +8,8 @@ by later entries.
 
 ## Unreleased
 
+- Update GitHub checkout and Python setup actions to Node.js 24 versions.
+
 - Build a chapter reference dictionary during sequence extraction. Require local
   evidence for reuse and useful visual detail for new objects or filming spaces.
   Preserve depicted characters and identifiable offscreen speech, and audit

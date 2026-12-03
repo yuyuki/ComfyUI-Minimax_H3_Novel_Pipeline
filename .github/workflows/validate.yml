@@ -13,23 +13,23 @@ jobs:
       contents: read
     steps:
       - name: Checkout PR merge
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: pr_repo
       - name: Checkout base
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base_repo
       # The composite action hardcodes Python 3.10; invoke its validator directly.
       - name: Checkout node-diff validator
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: comfy-org/node-diff
           ref: main
           path: node-diff
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install dependencies for both revisions
