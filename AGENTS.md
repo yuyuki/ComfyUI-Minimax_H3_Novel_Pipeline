@@ -3,6 +3,8 @@
 ## Working rules
 
 ## Operational rules
+- Use Python 3.12 for the local development environment when available; the
+  package minimum remains Python 3.10 as declared in `pyproject.toml`.
 - Focus on working environments and setup, not source-code development. Prefer small, validated setup changes over broad rewrites.
 - Do not modify user data, model files, or outputs without explicit permission. Preserve existing edits and the scaffold’s src/ layout.
 - If a workflow requires custom nodes, document the missing dependency and provide explicit installation steps.

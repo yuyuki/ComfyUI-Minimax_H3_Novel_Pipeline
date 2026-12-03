@@ -1,16 +1,16 @@
 [build-system]
-requires = ["setuptools>=70.0"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "minimax_h3_novel_pipeline"
-version = "3.0.0"
+version = "3.1.0"
 description = "ComfyUI nodes for extracting novel references and generating MiniMax H3 prompts with LM Studio."
 authors = [
   {name = "minimax_h3_novel", email = "djaufre@gmail.com"}
 ]
 readme = "README.md"
-license = {text = "GNU General Public License v3"}
+license = "GPL-3.0-only"
 requires-python = ">=3.10"
 dependencies = ["pypdf", "openai>=1.0,<3", "httpx>=0.27,<1", "jsonschema>=4.18,<5"]
 classifiers = [
