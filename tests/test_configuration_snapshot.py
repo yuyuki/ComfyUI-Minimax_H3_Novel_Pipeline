@@ -108,15 +108,16 @@ def test_generate_continuity_plan_connection(setup, monkeypatch, connected, cine
     monkeypatch.setattr(pipeline, "process_chapter", process)
     params = defaults(generate.GenerateH3PromptsNode)
     assert "enable_spatial_continuity" not in params
+    registry = cinematic_registry(chapter, schema_version=util.REGISTRY_SCHEMA, entities=[], picture_assets=[], audio_assets=[])
     if connected:
         from minimax_h3_novel_pipeline.nodes.spatial_continuity import _FIELDS
+        from tests.cinematic_generation_helpers import stamp_spatial_plan
         answer = {k: [] if v['type'] == 'array' else 'unknown' for k, v in _FIELDS.items()}
         answer["location_id"] = ""
         camera = {k: answer.pop(k) for k in list(answer) if k.startswith('camera_')}
-        params["spatial_continuity"] = {"schema_version": "minimax-spatial-continuity.v2",
-            "source_digest": "", "chapters": {"chapter": {"sequences": [
-                {"sequence": 1, "camera": camera, **answer}]}}}
-    registry = cinematic_registry(chapter, schema_version=util.REGISTRY_SCHEMA, entities=[], picture_assets=[], audio_assets=[])
+        answer.pop("warnings")
+        params["spatial_continuity"] = stamp_spatial_plan({"chapters": {"chapter": {"sequences": [
+            {"sequence": 1, "camera": camera, **answer}]}}}, registry)
     generate.GenerateH3PromptsNode().run(registry, config, [chapter_input(registry)], **params)
     assert captured == [params.get("spatial_continuity")]
     record = util.load_json(root / config["run_folder"] / params["out_dir"] / "generate_configuration.json")

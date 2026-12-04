@@ -208,6 +208,8 @@ def test_changed_metadata_rechecks_prompt_and_keeps_inputs_after_resume(tmp_path
     args = SimpleNamespace(out_dir=tmp_path / "first/h3", force=False, max_scenes=0, duration=8,
                            max_tokens=8192, repair_attempts=1, refine_camera=False,
                            spatial_plan={"chapters": {"chapter": {"sequences": [{"sequence": 1}]}}})
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+    stamp_spatial_plan(args.spatial_plan, refs)
     monkeypatch.setattr(step, "sequence_catalog", lambda *a: row()["catalog"])
     monkeypatch.setattr(step, "prepare_cinematic_scene", metadata_scene)
     def bindings(refs, candidate, *a):

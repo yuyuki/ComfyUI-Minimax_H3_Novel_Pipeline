@@ -159,7 +159,10 @@ def test_chapter_reviews_after_camera_and_on_cache_hits_and_saves_corrected_text
     designs = {"entities": [{"global_id": "hero", "added_details": {"hair": "Black hair"}}]}
 
     if external_plan:
-        args.spatial_plan = {"chapters": {"chapter": {"sequences": [{"sequence": 1, "camera": "right"}]}}}
+        from tests.cinematic_generation_helpers import stamp_spatial_plan
+        args.spatial_plan = stamp_spatial_plan(
+            {"chapters": {"chapter": {"sequences": [{"sequence": 1, "camera": "right"}]}}},
+            cinematic_registry(chapter, visual_designs=designs))
 
     monkeypatch.setattr(generate, "build_bindings", lambda *a: bindings)
     monkeypatch.setattr(generate, "generate_prompt", lambda *a: "draft")
@@ -225,13 +228,12 @@ def test_complete_chapter_is_visible_from_first_sequence(tmp_path, monkeypatch, 
     import json
     from contextlib import nullcontext
     from minimax_h3_novel_pipeline.nodes import spatial_continuity as spatial
-    from minimax_h3_novel_pipeline.core import util
+    from minimax_h3_novel_pipeline.core import path_access, util
     registry = {'schema_version': util.REGISTRY_SCHEMA, 'timeline_version': util.REFERENCE_TIMELINE_VERSION, 'source_digest': 'source',
                 'entities': ([{'global_id': 'hero', 'canonical_name': canonical_name, 'entity_type': 'character'}]
                              if canonical_name is not None else []),
                 'chapter_timelines': {'chapter': {'sequences': [
                     {'sequence': i, 'source': 'Near tablet' if i == 3 else 'Waits'} for i in (3, 1, 2)]}}}
-    from minimax_h3_novel_pipeline.core import path_access
     registry['chapter_timelines']['chapter']['narrative_review'] = narrative_review
     monkeypatch.setattr(path_access, 'storage_root', lambda kind: tmp_path)
     monkeypatch.setattr(spatial, 'stage_output', lambda *a: tmp_path)
@@ -277,8 +279,7 @@ def test_complete_chapter_is_visible_from_first_sequence(tmp_path, monkeypatch, 
         spatial.validate_plan(payload, registry)
     registry['source_digest'] = 'source'
     payload['chapters']['chapter']['sequences'].pop()
-    with pytest.raises(ValueError, match='every sequence'):
-        spatial.validate_plan(payload, registry)
+    spatial.validate_plan(payload, registry)
 
 
 @pytest.mark.parametrize('field,value', [('kind', 'alien'), ('source_sequence', '3'), ('world_position', 42)])
@@ -288,3 +289,126 @@ def test_spatial_output_validates_entity_types(field, value):
     answer['initial_entities'][0][field] = value
     with pytest.raises(ValueError, match='invalid spatial output'):
         spatial._verify(answer, 1)
+
+
+def test_spatial_rejects_nonexistent_evidence_before_reuse(tmp_path, monkeypatch, narrative_review):
+    from contextlib import nullcontext
+    from minimax_h3_novel_pipeline.nodes import spatial_continuity as spatial
+    from minimax_h3_novel_pipeline.core import path_access, util
+
+    registry = {'schema_version': util.REGISTRY_SCHEMA, 'timeline_version': util.REFERENCE_TIMELINE_VERSION,
+                'source_digest': 'same', 'entities': [],
+                'chapter_timelines': {'chapter': {'narrative_review': narrative_review,
+                    'sequences': [{'sequence': i, 'source': 'A scene'} for i in (1, 3)]}}}
+    monkeypatch.setattr(spatial, 'stage_output', lambda *args: tmp_path)
+    monkeypatch.setattr(path_access, 'storage_root', lambda kind: tmp_path)
+    monkeypatch.setattr(spatial.lmstudio_pipeline, 'make_client_and_model', lambda *args: (nullcontext(), 'qwen'))
+    requests = []
+
+    def chat(client, model, system, user, *args):
+        request = json.loads(user)
+        requests.append(request)
+        answer = spatial_answer()
+        if len(requests) == 1:
+            for entity in answer['initial_entities'] + answer['final_entities']:
+                entity['source_sequence'] = 2
+        return answer
+
+    monkeypatch.setattr(spatial, 'chat_json', chat)
+    payload = spatial.SpatialContinuityNode().run(registry, {'api_url': 'unused'})['result'][0]
+    assert 'unknown sequence' in requests[1]['correction_required']
+    assert requests[2]['target_sequence'] == 3
+    assert requests[2]['previous_final_state'][0]['source_sequence'] == 3
+    spatial.validate_plan(payload, registry)
+
+
+def test_partial_plan_gap_fingerprint_and_diagnostics(tmp_path, monkeypatch, narrative_review):
+    from contextlib import nullcontext
+    from copy import deepcopy
+    from minimax_h3_novel_pipeline.nodes import spatial_continuity as spatial
+    from minimax_h3_novel_pipeline.core import path_access, util
+
+    registry = {'schema_version': util.REGISTRY_SCHEMA, 'timeline_version': util.REFERENCE_TIMELINE_VERSION,
+                'source_digest': 'same', 'entities': [],
+                'visual_designs': {'entities': []}, 'chapter_timelines': {
+                    cid: {'narrative_review': narrative_review,
+                          'sequences': [{'sequence': i, 'source': 'Scene'} for i in ids]}
+                    for cid, ids in [('first', (1, 2, 3)), ('second', (1,))]}}
+    monkeypatch.setattr(spatial, 'stage_output', lambda *args: tmp_path)
+    monkeypatch.setattr(path_access, 'storage_root', lambda kind: tmp_path)
+    monkeypatch.setattr(spatial.lmstudio_pipeline, 'make_client_and_model', lambda *args: (nullcontext(), 'qwen'))
+    requests = []
+
+    def chat(client, model, system, user, *args):
+        request = json.loads(user)
+        requests.append(request)
+        if request['chapter_id'] == 'first' and request['target_sequence'] == 2:
+            raise spatial.StructuredOutputError('secret server error')
+        answer = spatial_answer()
+        if request['chapter_id'] == 'second':
+            for entity in answer['initial_entities'] + answer['final_entities']:
+                entity['source_sequence'] = 1
+        answer['warnings'] = ['Uncertain staging']
+        return answer
+
+    monkeypatch.setattr(spatial, 'chat_json', chat)
+    payload = spatial.SpatialContinuityNode().run(registry, {'api_url': 'unused'})['result'][0]
+    assert [s['sequence'] for s in payload['chapters']['first']['sequences']] == [1, 3]
+    assert len(payload['chapters']['second']['sequences']) == 1
+    third = next(r for r in requests if r['chapter_id'] == 'first' and r['target_sequence'] == 3)
+    assert third['previous_final_state'] == [] and third['previous_camera'] == {}
+    diagnostic = json.loads((tmp_path / 'spatial_continuity.diagnostics.json').read_text(encoding='utf-8'))
+    assert any(c['sequence'] == 2 and c['status'] == 'incomplete' for c in diagnostic['checks'])
+    assert 'secret server error' not in json.dumps(diagnostic)
+    assert 'warnings' not in json.dumps(payload)
+    spatial.validate_plan(payload, registry)
+    changed = deepcopy(registry)
+    changed['visual_designs']['entities'].append({'global_id': 'new'})
+    with pytest.raises(ValueError, match='stale'):
+        spatial.validate_plan(payload, changed)
+    changed = deepcopy(registry)
+    changed['chapter_timelines']['first']['sequences'][0]['source'] = 'Changed scene'
+    with pytest.raises(ValueError, match='stale'):
+        spatial.validate_plan(payload, changed)
+
+
+@pytest.mark.parametrize('error', [OSError('disk failure'), ValueError('invalid input'), KeyboardInterrupt()])
+def test_spatial_does_not_recover_non_advisory_errors(tmp_path, monkeypatch, error):
+    from contextlib import nullcontext
+    from minimax_h3_novel_pipeline.nodes import spatial_continuity as spatial
+    from minimax_h3_novel_pipeline.core import util
+
+    registry = {'schema_version': util.REGISTRY_SCHEMA, 'timeline_version': util.REFERENCE_TIMELINE_VERSION,
+                'source_digest': 'same', 'entities': [],
+                'chapter_timelines': {'chapter': {'sequences': [{'sequence': 1, 'source': 'Scene'}]}}}
+    monkeypatch.setattr(spatial, 'stage_output', lambda *args: tmp_path)
+    monkeypatch.setattr(spatial.lmstudio_pipeline, 'make_client_and_model', lambda *args: (nullcontext(), 'qwen'))
+    def fail(*args):
+        raise error
+    monkeypatch.setattr(spatial, 'chat_json', fail)
+    with pytest.raises(type(error)):
+        spatial.SpatialContinuityNode().run(registry, {'api_url': 'unused'})
+
+
+def test_chapter_location_without_scene_approval_is_retained_and_diagnosed(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from minimax_h3_novel_pipeline.nodes import spatial_continuity as spatial
+    from minimax_h3_novel_pipeline.core import path_access, util
+
+    registry = {'schema_version': util.REGISTRY_SCHEMA, 'timeline_version': util.REFERENCE_TIMELINE_VERSION,
+                'source_digest': 'same', 'entities': [{'global_id': 'loc', 'canonical_name': 'Place',
+                    'entity_type': 'location', 'chapters_seen': ['chapter'], 'visual_reference': {'scenes': {}}}],
+                'chapter_timelines': {'chapter': {'sequences': [{'sequence': 1, 'source': 'Scene'}]}}}
+    monkeypatch.setattr(path_access, 'storage_root', lambda kind: tmp_path)
+    monkeypatch.setattr(spatial, 'stage_output', lambda *args: tmp_path)
+    monkeypatch.setattr(spatial.lmstudio_pipeline, 'make_client_and_model', lambda *args: (nullcontext(), 'qwen'))
+    answer = {key: [] if value['type'] == 'array' else 'unknown' for key, value in spatial._FIELDS.items()}
+    answer['location_id'] = 'loc'
+    monkeypatch.setattr(spatial, 'chat_json', lambda *args: answer)
+    payload = spatial.SpatialContinuityNode().run(registry, {'api_url': 'unused'})['result'][0]
+    assert payload['chapters']['chapter']['sequences'][0]['location_id'] == 'loc'
+    spatial.validate_plan(payload, registry)
+    checks = json.loads((tmp_path / 'spatial_continuity.diagnostics.json').read_text(encoding='utf-8'))['checks']
+    assert any(check['chapter'] == 'chapter' and check['sequence'] == 1
+               and check['status'] == 'incomplete' and check['reason'] == 'location_not_scene_approved'
+               for check in checks)

@@ -9,13 +9,15 @@ from copy import deepcopy
 import json
 
 from jsonschema import Draft202012Validator
+from openai import APIConnectionError, InternalServerError, RateLimitError
 from typing import Any
 
 from ..core import progress, lmstudio_pipeline, util
 from ..core.narrative_choices import resolve_chapter
-from ..core.lmstudio_json import chat_json
+from ..core.lmstudio_json import StructuredOutputError, chat_json
 from ..core.run_output import stage_output
 from ..core.editable_schemas import SCHEMA_DIR, export_schema, validate_document
+from ..core.generation_evidence import staging_fingerprint
 
 SPATIAL_SCHEMA = json.loads((SCHEMA_DIR / "spatial_continuity.schema.json").read_text(encoding="utf-8"))
 _ENTITY = SPATIAL_SCHEMA["$defs"]["entity"]["properties"]
@@ -26,9 +28,10 @@ _FIELDS = {
     **SPATIAL_SCHEMA["$defs"]["camera"]["properties"],
     **{k: {"type": "array", "items": SPATIAL_SCHEMA["$defs"]["entity"]}
        for k in ("initial_entities", "final_entities")},
+    "warnings": {"type": "array", "items": {"type": "string"}},
 }
 _SCHEMA = {
-    "name": "chapter_spatial_sequence_v2", "strict": True,
+    "name": "chapter_spatial_sequence_v3", "strict": True,
     "schema": {"type": "object", "properties": _FIELDS,
                "required": list(_FIELDS), "additionalProperties": False},
 }
@@ -61,16 +64,19 @@ established. chapter_id is the address of the chapter, never an entity ID.
 If the place cannot be resolved to a registry location, return an empty ID and
 describe the evidence or uncertainty in staging prose. Do not invent an ID.
 Every inferred position must identify the supporting source_sequence; explicit facts must cite their
-actual sequence. Flag contradictions and missing evidence in warnings.
+actual sequence. Flag contradictions and missing evidence in English warnings.
 Respect consolidated designs unless the source contradicts them.
 Do not invent events, props, dialogue or camera cuts. Keep descriptions
 concise and in the source language. Return only the requested JSON."""
 
-def _verify(data: dict[str, Any], sequence_id: int) -> None:
+def _verify(data: dict[str, Any], sequence_id: int, sequence_ids: list[int] | None = None) -> None:
     errors = list(Draft202012Validator(_SCHEMA["schema"]).iter_errors(data))
     if errors:
         raise ValueError(f"Sequence {sequence_id}: invalid spatial output: {errors[0].message}")
     for entity in data["initial_entities"] + data["final_entities"]:
+        if (sequence_ids is not None and entity["evidence"] != "unknown"
+                and entity["source_sequence"] not in sequence_ids):
+            raise ValueError(f"Sequence {sequence_id}: spatial evidence cites an unknown sequence.")
         if entity["evidence"] == "explicit" and entity["source_sequence"] > sequence_id:
             raise ValueError(
                 f"Sequence {sequence_id}: spatial output treats future evidence as current fact "
@@ -80,12 +86,21 @@ def _verify(data: dict[str, Any], sequence_id: int) -> None:
             )
 
 
+def location_candidates(registry: dict[str, Any], chapter_id: str, sequence: int) -> tuple[list[str], list[str]]:
+    locations = [entity for entity in registry.get("entities", []) if entity["entity_type"] == "location"]
+    approved = [entity["global_id"] for entity in locations
+                if entity.get("visual_reference", {}).get("scenes", {}).get(chapter_id, {}).get(str(sequence), {}).get("presence") == "visible"]
+    candidates = approved or [entity["global_id"] for entity in locations if chapter_id in entity.get("chapters_seen", [])]
+    return approved, candidates
+
+
 def validate_plan(payload: dict[str, Any], registry: dict[str, Any]) -> None:
-    """Reject stale, incomplete or obsolete plans before generation starts."""
-    if not isinstance(payload, dict) or payload.get("schema_version") != "minimax-spatial-continuity.v2":
-        raise ValueError("Invalid spatial_continuity. Connect the current Spatial Continuity output.")
+    """Reject stale, malformed or obsolete plans before generation starts."""
+    if not isinstance(payload, dict) or payload.get("schema_version") != "minimax-spatial-continuity.v3":
+        raise ValueError("Obsolete spatial continuity; rerun Spatial Continuity with the current consolidation.")
     validate_document(payload, SPATIAL_SCHEMA, "invalid spatial output")
-    if payload.get("source_digest") != registry.get("source_digest", ""):
+    if (payload.get("source_digest") != registry.get("source_digest", "")
+            or payload.get("staging_fingerprint") != staging_fingerprint(registry)):
         raise ValueError("Spatial continuity is stale; rerun it with the current consolidation.")
     chapters = payload.get("chapters")
     timelines = registry.get("chapter_timelines", {})
@@ -93,22 +108,26 @@ def validate_plan(payload: dict[str, Any], registry: dict[str, Any]) -> None:
     kinds = {entity["global_id"]: entity["entity_type"] for entity in registry.get("entities", [])}
     if not isinstance(chapters, dict) or set(chapters) != set(timelines):
         raise ValueError("Spatial continuity must cover every consolidated chapter.")
+    if not any(chapter.get("sequences") for chapter in chapters.values() if isinstance(chapter, dict)):
+        raise ValueError("Spatial continuity contains no valid advice; rerun Spatial Continuity.")
     for cid, timeline in timelines.items():
         chapter = chapters[cid]
         plans = chapter.get("sequences") if isinstance(chapter, dict) else None
         expected = [s["sequence"] for s in timeline["sequences"]]
-        if (not isinstance(plans, list) or any(not isinstance(p, dict) for p in plans)
-                or [p.get("sequence") for p in plans] != sorted(expected)):
-            raise ValueError(f"{cid}: spatial continuity must cover every sequence once, in order.")
+        addresses = [p.get("sequence") for p in plans] if isinstance(plans, list) and all(isinstance(p, dict) for p in plans) else []
+        if not isinstance(plans, list) or len(addresses) != len(plans) or addresses != sorted(set(addresses)) or not set(addresses) <= set(expected):
+            raise ValueError(f"{cid}: spatial continuity sequence addresses must be unique, valid and ordered.")
         for plan in plans:
             camera = plan.get("camera")
             if not isinstance(camera, dict):
                 raise ValueError(f"{cid}: invalid spatial camera.")
             answer = {k: v for k, v in plan.items() if k not in ("sequence", "camera")}
             answer.update(camera)
-            _verify(answer, plan["sequence"])
-            if answer["location_id"] and kinds.get(answer["location_id"]) != "location":
-                raise ValueError(f"{cid}: spatial location_id must be a consolidated location ID or empty.")
+            answer["warnings"] = []
+            _verify(answer, plan["sequence"], expected)
+            _, allowed_locations = location_candidates(registry, cid, plan["sequence"])
+            if answer["location_id"] and answer["location_id"] not in allowed_locations:
+                raise ValueError(f"{cid}: spatial location_id is not an eligible location for this sequence.")
             for entity in answer["initial_entities"] + answer["final_entities"]:
                 if entity["entity_id"] in chapters:
                     raise ValueError(f"{cid}: a chapter ID cannot identify a spatial entity.")
@@ -116,8 +135,6 @@ def validate_plan(payload: dict[str, Any], registry: dict[str, Any]) -> None:
                     raise ValueError(f"{cid}: spatial canonical_name does not match consolidated references.")
                 if entity["kind"] != kinds.get(entity["entity_id"], entity["kind"]):
                     raise ValueError(f"{cid}: spatial kind does not match consolidated references.")
-                if entity["evidence"] != "unknown" and entity["source_sequence"] not in expected:
-                    raise ValueError(f"{cid}: spatial evidence cites an unknown sequence.")
 
 
 class SpatialContinuityNode:
@@ -166,8 +183,7 @@ class SpatialContinuityNode:
                  for entity in consolidated_references.get("entities", [])}
         kinds = {entity["global_id"]: entity["entity_type"]
                  for entity in consolidated_references.get("entities", [])}
-        locations = [entity for entity in consolidated_references.get("entities", [])
-                     if entity["entity_type"] == "location"]
+        diagnostics: list[dict[str, Any]] = []
         tasks = [(chapter_id, timeline) for chapter_id, timeline in timelines.items()]
         with client:
             for chapter_id, timeline in progress.steps(tasks):
@@ -180,19 +196,13 @@ class SpatialContinuityNode:
                 sequences = resolve_chapter(timeline)["sequences"]
                 ordered = sorted(sequences, key=lambda seq: seq["sequence"])
                 planned: list[dict[str, Any]] = []
+                previous = None
                 for sequence in ordered:
                     lmstudio_pipeline.comfy_interrupt_check()
                     seq_id = sequence["sequence"]
-                    approved = [
-                        entity["global_id"] for entity in locations
-                        if entity["visual_reference"]["scenes"].get(chapter_id, {}).get(
-                            str(seq_id), {}).get("presence") == "visible"
-                    ]
-                    location_ids = approved or [entity["global_id"] for entity in locations
-                                                if chapter_id in entity["chapters_seen"]]
+                    approved, location_ids = location_candidates(consolidated_references, chapter_id, seq_id)
                     schema = deepcopy(_SCHEMA)
-                    schema["schema"]["properties"]["location_id"]["enum"] = (
-                        approved if len(approved) == 1 else ["", *location_ids])
+                    schema["schema"]["properties"]["location_id"]["enum"] = ["", *location_ids]
                     request = {
                         "target_sequence": seq_id,
                         "chapter_id": chapter_id,
@@ -202,15 +212,24 @@ class SpatialContinuityNode:
                         "chapter_references": timeline.get("references", {}),
                         "visual_designs": {k: v for k, v in consolidated_references.get("visual_designs", {}).items()
                                            if k != 'character_profiles'},
-                        "previous_final_state": planned[-1]["final_entities"] if planned else [],
-                        "previous_camera": planned[-1]["camera"] if planned else {},
+                        "previous_final_state": previous["final_entities"] if previous else [],
+                        "previous_camera": previous["camera"] if previous else {},
                     }
+                    answer = None
                     for attempt in range(3):
-                        answer = chat_json(client, model, _SYSTEM,
-                                           json.dumps(request, ensure_ascii=False),
-                                           schema, float(temperature), int(max_tokens))
                         try:
-                            _verify(answer, seq_id)
+                            answer = chat_json(client, model, _SYSTEM,
+                                               json.dumps(request, ensure_ascii=False),
+                                               schema, float(temperature), int(max_tokens))
+                        except (StructuredOutputError, APIConnectionError, InternalServerError, RateLimitError, ConnectionError, TimeoutError) as error:
+                            lmstudio_pipeline.comfy_interrupt_check()
+                            diagnostics.append({"chapter": chapter_id, "sequence": seq_id, "stage": "spatial_advice",
+                                                "status": "incomplete", "reason": type(error).__name__,
+                                                "message": "Spatial advice could not be completed after a model request failure."})
+                            answer = None
+                            break
+                        try:
+                            _verify(answer, seq_id, sequence_ids)
                             if answer["location_id"] not in schema["schema"]["properties"]["location_id"]["enum"]:
                                 raise ValueError("Use an allowed consolidated location_id for this sequence.")
                             if any(entity["entity_id"] in timelines
@@ -221,13 +240,33 @@ class SpatialContinuityNode:
                                 raise ValueError("Use the registry's kind for each matched entity.")
                         except ValueError as error:
                             if attempt == 2:
-                                raise
+                                diagnostics.append({"chapter": chapter_id, "sequence": seq_id, "stage": "spatial_validation",
+                                                    "status": "incomplete", "reason": "invalid_advice",
+                                                    "message": "Spatial advice failed validation after bounded corrections."})
+                                answer = None
+                                break
                             request["correction_required"] = str(error)
                         else:
                             break
+                    if answer is None:
+                        previous = None
+                        continue
+                    if answer["warnings"]:
+                        diagnostics.append({"chapter": chapter_id, "sequence": seq_id, "stage": "spatial_review",
+                                            "status": "incomplete", "reason": "model_warning",
+                                            "message": "The model reported unresolved spatial evidence or contradictions.",
+                                            "warnings": answer["warnings"]})
+                    if not answer["location_id"] or len(approved) > 1:
+                        diagnostics.append({"chapter": chapter_id, "sequence": seq_id, "stage": "location_identity",
+                                            "status": "incomplete", "reason": "location_ambiguity",
+                                            "message": "The available scene evidence does not establish one unambiguous current location."})
+                    elif answer["location_id"] not in approved:
+                        diagnostics.append({"chapter": chapter_id, "sequence": seq_id, "stage": "location_identity",
+                                            "status": "incomplete", "reason": "location_not_scene_approved",
+                                            "message": "The selected chapter location has no approved visible occurrence in this sequence."})
                     for entity in answer["initial_entities"] + answer["final_entities"]:
                         entity["canonical_name"] = names.get(entity["entity_id"], "")
-                    planned.append({
+                    previous = {
                         "sequence": seq_id,
                         "location_id": answer["location_id"],
                         "location_layout": answer["location_layout"],
@@ -236,15 +275,19 @@ class SpatialContinuityNode:
                         "initial_entities": answer["initial_entities"],
                         "final_entities": answer["final_entities"],
                         "justified_changes": answer["justified_changes"],
-                        "warnings": answer["warnings"],
-                    })
+                    }
+                    planned.append(previous)
                 chapters[chapter_id] = {"sequences": planned}
         payload = {
             "$schema": "spatial_continuity.schema.json",
-            "schema_version": "minimax-spatial-continuity.v2",
+            "schema_version": "minimax-spatial-continuity.v3",
             "source_digest": consolidated_references.get("source_digest", ""),
+            "staging_fingerprint": staging_fingerprint(consolidated_references),
             "chapters": chapters,
         }
+        util.save_json(output / "spatial_continuity.diagnostics.json", {"checks": diagnostics})
+        if not any(chapter["sequences"] for chapter in chapters.values()):
+            raise ValueError("Spatial Continuity produced no valid advice; see spatial_continuity.diagnostics.json.")
         validate_plan(payload, consolidated_references)
         export_schema(output, "spatial_continuity")
         util.save_json(output / "spatial_continuity.json", payload)
