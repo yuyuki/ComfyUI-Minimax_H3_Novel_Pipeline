@@ -66,14 +66,14 @@ Consolidation plans reusable location angles from shared geometry and scene fram
 | Extract Chapter References | Selects occurrence and trait evidence from initialState/event and updates an ordered chapter reference dictionary. |
 | Consolidate References | Selects and audits cross-chapter identity evidence and reviews scene-supported landmarks against approved appearance. With character profiles, selects evidence for casting, temporary states and chronology. |
 | Generate H3 Prompts | Consumes resolved reference evidence and existing source pointers. Dialogue and prompts are authored content. |
-| Spatial Continuity | Uses existing sequence-level evidence addresses for staging and camera geometry. |
+| Spatial Continuity | Produces optional sequence staging and camera advice, fingerprinted from resolved chapter evidence, references, entities and applicable visual designs; missing advice and reviews are recorded in a separate diagnostic file. |
 | Load Character Evidence | Loads resolved quotations and their source locations. |
 | Load Character Profiles | Loads resolved evidence references and chronology. |
 | Load Character Visual Profiles | Loads resolved visual facts and their links to character evidence. |
 | Load Cinematic Chapters | Loads resolved source excerpts and editable adaptation choices. |
 | Load Chapter Catalogs | Loads and validates resolved local evidence. |
 | Load Consolidated References | Loads consolidated references and their resolved evidence. |
-| Load Spatial Continuity | Loads staging and sequence-level evidence addresses. |
+| Load Spatial Continuity | Validates edited current-format staging, evidence addresses and its fingerprint against the connected registry. |
 | Select Chapters | Selects inputs. |
 | Provider Configuration | Supplies model settings. |
 
@@ -241,8 +241,10 @@ flowchart TD
     m_core_generation_artifacts --> m_core_generation_requests
     m_core_generation_artifacts --> m_core_lmstudio_pipeline
     m_core_generation_artifacts --> m_core_path_access
+    m_core_generation_evidence --> m_core_configuration_snapshot
     m_core_generation_evidence --> m_core_generation_requests
     m_core_generation_evidence --> m_core_lmstudio_pipeline
+    m_core_generation_evidence --> m_core_narrative_choices
     m_core_generation_evidence --> m_core_path_access
     m_core_generation_requests --> m_core_lmstudio_json
     m_core_generation_requests --> m_core_lmstudio_pipeline
@@ -437,6 +439,7 @@ flowchart TD
     m_nodes_load_spatial_continuity --> m_core_util
     m_nodes_load_spatial_continuity --> m_nodes_spatial_continuity
     m_nodes_spatial_continuity --> m_core_editable_schemas
+    m_nodes_spatial_continuity --> m_core_generation_evidence
     m_nodes_spatial_continuity --> m_core_lmstudio_json
     m_nodes_spatial_continuity --> m_core_lmstudio_pipeline
     m_nodes_spatial_continuity --> m_core_narrative_choices
@@ -467,7 +470,7 @@ flowchart TD
 | `src/core/continuity_issues.py` | `core.continuity_context`, `core.generation_requests` | `UnresolvedEvidenceError`, `location_coverage`, `metadata_schema`, `repair_metadata`, `resolve`, `review_schema`, `unique`, `validate`, `validate_metadata`, `visible_locations` |
 | `src/core/editable_schemas.py` | `core.path_access` | `export_schema`, `export_schemas`, `obj`, `validate_document` |
 | `src/core/generation_artifacts.py` | `core.generation_requests`, `core.lmstudio_pipeline`, `core.path_access` | `ReviewCoverage`, `cached` |
-| `src/core/generation_evidence.py` | `core.generation_requests`, `core.lmstudio_pipeline`, `core.path_access` | `prepare` |
+| `src/core/generation_evidence.py` | `core.configuration_snapshot`, `core.generation_requests`, `core.lmstudio_pipeline`, `core.narrative_choices`, `core.path_access` | `prepare`, `staging_fingerprint` |
 | `src/core/generation_requests.py` | `core.lmstudio_json`, `core.lmstudio_pipeline`, `core.path_access` | `atomic_json`, `backend_signature`, `cache_context`, `cache_dependencies`, `cache_event`, `chapter`, `chat_json`, `contracts`, `detail`, `digest`, `position`, `response_validation`, `task`, `write_metrics` |
 | `src/core/image_prompt_export.py` | `core.path_access`, `core.util` | `export_image_prompts` |
 | `src/core/lmstudio_json.py` | `core.lmstudio_model_qwen`, `core.lmstudio_models`, `core.lmstudio_pipeline`, `core.source_text` | `StructuredOutputError`, `StructuredOutputLengthError`, `chat_json`, `model_settings`, `parse_json`, `select_model` |
@@ -512,6 +515,6 @@ flowchart TD
 | `src/nodes/load_cinematic_chapters.py` | `core.cinematic_references`, `core.configuration_snapshot`, `core.progress`, `core.util` | `LoadCinematicChaptersNode` |
 | `src/nodes/load_consolidated_references.py` | `core.cinematic_references`, `core.configuration_snapshot`, `core.progress`, `core.reference_visuals`, `core.util` | `LoadConsolidatedReferencesNode` |
 | `src/nodes/load_spatial_continuity.py` | `core.configuration_snapshot`, `core.progress`, `core.util`, `nodes.spatial_continuity` | `LoadSpatialContinuityNode` |
-| `src/nodes/spatial_continuity.py` | `core.editable_schemas`, `core.lmstudio_json`, `core.lmstudio_pipeline`, `core.narrative_choices`, `core.progress`, `core.run_output`, `core.util` | `SpatialContinuityNode`, `validate_plan` |
+| `src/nodes/spatial_continuity.py` | `core.editable_schemas`, `core.generation_evidence`, `core.lmstudio_json`, `core.lmstudio_pipeline`, `core.narrative_choices`, `core.progress`, `core.run_output`, `core.util` | `SpatialContinuityNode`, `location_candidates`, `validate_plan` |
 
-Modules: **64**. Internal dependency edges: **289**.
+Modules: **64**. Internal dependency edges: **292**.

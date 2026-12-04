@@ -85,6 +85,8 @@ def test_chapter_does_not_review_exhausted_format_failures(tmp_path, monkeypatch
     args = SimpleNamespace(out_dir=tmp_path / "output", force=False, max_scenes=0,
                            duration=8, max_tokens=8192, repair_attempts=1, refine_camera=True,
                            spatial_plan={"chapters": {"chapter": {"sequences": [{"sequence": 1}]}}})
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+    stamp_spatial_plan(args.spatial_plan, cinematic_registry(chapter))
     monkeypatch.setattr(step, "prepare_cinematic_scene", metadata_scene)
     monkeypatch.setattr(step, "build_bindings", lambda *a: {"subjects": [{"global_id": "hero"}], "audio": []})
     monkeypatch.setattr(step, "generate_prompt", lambda *a: "malformed")

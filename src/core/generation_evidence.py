@@ -3,12 +3,23 @@ from copy import deepcopy
 import json
 
 from .generation_requests import atomic_json, cache_dependencies, cache_event, digest
+from .configuration_snapshot import content_digest
 from .lmstudio_pipeline import comfy_interrupt_check
+from .narrative_choices import resolve_chapter
 from .path_access import confined_path
 
 
 # Bump for evidence compiler changes; caller projection versions are dependencies.
 VERSION = 3
+
+
+def staging_fingerprint(registry):
+    """Hash the resolved chapters, references, entities and designs consumed by staging."""
+    chapters = {cid: {"sequences": sorted(resolve_chapter(timeline)["sequences"], key=lambda s: s["sequence"]),
+                      "references": timeline.get("references", {})}
+                for cid, timeline in registry.get("chapter_timelines", {}).items()}
+    designs = {k: v for k, v in registry.get("visual_designs", {}).items() if k != "character_profiles"}
+    return content_digest({"chapters": chapters, "entities": registry.get("entities", []), "visual_designs": designs})
 
 
 def prepare(refs, chapter_id, sequences, spatial_plan, period, cache_dirs, *,
@@ -26,11 +37,13 @@ def prepare(refs, chapter_id, sequences, spatial_plan, period, cache_dirs, *,
     spatial = ({row["sequence"]: row for row in spatial_plan["chapters"][chapter_id]["sequences"]}
                if spatial_plan is not None else {})
     if spatial_plan is not None:
-        if (set(spatial) != set(sequence_ids)
+        if (spatial_plan.get("schema_version") != "minimax-spatial-continuity.v3"
+                or spatial_plan.get("source_digest") != refs.get("source_digest", "")
+                or spatial_plan.get("staging_fingerprint") != staging_fingerprint(refs)):
+            raise ValueError("H3 spatial evidence is stale or obsolete; rerun Spatial Continuity.")
+        if (not set(spatial) <= set(sequence_ids)
                 or len(spatial) != len(spatial_plan["chapters"][chapter_id]["sequences"])):
-            raise ValueError("H3 spatial evidence does not cover the selected chapter sequences exactly once.")
-        if spatial_plan.get("source_digest", "") != refs.get("source_digest", ""):
-            raise ValueError("H3 spatial evidence is stale; rerun Spatial Continuity.")
+            raise ValueError("H3 spatial evidence contains invalid sequence addresses.")
     key = digest([VERSION, refs, chapter_id, sequences, spatial_plan, period, dependencies])
     cache_dependencies("evidence", dict(contract=VERSION, upstream=refs, sequences=sequences,
                                        spatial_plan=spatial_plan, period=period, implementation=dependencies))

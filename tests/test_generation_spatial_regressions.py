@@ -51,6 +51,8 @@ def test_invalid_prompts_do_not_pollute_history_or_get_reused(tmp_path, monkeypa
     refs["chapter_timelines"]["chapter"]["sequences"].append({
         **deepcopy(refs["chapter_timelines"]["chapter"]["sequences"][0]), "sequence": 2})
     args.spatial_plan["chapters"]["chapter"]["sequences"].append({**spatial_plan, "sequence": 2})
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+    stamp_spatial_plan(args.spatial_plan, refs)
     histories, generations = [], []
 
     bindings = {'subjects': [{'global_id': 'hero', 'h3_subject_label': '<Subject 1>',
@@ -102,7 +104,8 @@ def test_spatial_generation_repairs_future_evidence_before_carrying_state(tmp_pa
     registry = {'schema_version': util.REGISTRY_SCHEMA, 'timeline_version': util.REFERENCE_TIMELINE_VERSION, 'source_digest': 'source',
                 'entities': [{'global_id': 'tablet', 'canonical_name': 'Tablet', 'entity_type': 'object'}],
                 'chapter_timelines': {'chapter': {'sequences': [
-                    {'sequence': i, 'source': 'Wait' if i == 1 else 'Tablet revealed'} for i in (1, 4)]}}}
+                    {'sequence': i, 'source': 'Wait' if i == 1 else 'Tablet revealed',
+                     'adaptation': {'initialState': 'Before', 'event': 'Action', 'endingState': 'After'}} for i in (1, 4)]}}}
     monkeypatch.setattr(spatial, 'stage_output', lambda *a: tmp_path)
     monkeypatch.setattr(spatial.lmstudio_pipeline, 'make_client_and_model',
                         lambda *a: (nullcontext(), 'model'))
@@ -128,8 +131,8 @@ def test_spatial_generation_repairs_future_evidence_before_carrying_state(tmp_pa
         assert requests[-1]['previous_final_state'][0]['evidence'] == 'inferred'
         assert (tmp_path / 'spatial_continuity.json').exists()
     else:
-        with pytest.raises(ValueError, match='future evidence'):
-            spatial.SpatialContinuityNode().run(registry, {'api_url': 'unused'})
-        assert not (tmp_path / 'spatial_continuity.json').exists()
-    assert len(requests) == 3
+        payload = spatial.SpatialContinuityNode().run(registry, {'api_url': 'unused'})['result'][0]
+        assert [p['sequence'] for p in payload['chapters']['chapter']['sequences']] == [4]
+        assert requests[-1]['previous_final_state'] == []
+    assert len(requests) == (3 if recovers else 4)
     assert 'correction_required' in requests[1]

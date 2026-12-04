@@ -2,6 +2,14 @@
 from copy import deepcopy
 
 
+def stamp_spatial_plan(plan, refs):
+    """Stamp lightweight downstream test plans with the current staging inputs."""
+    from minimax_h3_novel_pipeline.core.generation_evidence import staging_fingerprint
+    plan.update(schema_version='minimax-spatial-continuity.v3', source_digest=refs.get('source_digest', ''),
+                staging_fingerprint=staging_fingerprint(refs))
+    return plan
+
+
 def chapter_input(refs, chapter_id="chapter"):
     record = next(c for c in refs["chapters"] if c["chapter_id"] == chapter_id)
     return {"chapter_name": chapter_id, "duration": 8.0, "source_file": record.get("source_file", ""),

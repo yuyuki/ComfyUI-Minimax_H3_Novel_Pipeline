@@ -122,6 +122,8 @@ def test_one_scene_per_sequence_retains_repetitions_and_future_when_capped(tmp_p
         return []
     monkeypatch.setattr(step, "check_prompt_continuity", review)
     spatial = {"chapters": {"chapter": {"sequences": [{"sequence": i} for i in (1, 3, 8)]}}}
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+    stamp_spatial_plan(spatial, refs)
     args = SimpleNamespace(out_dir=tmp_path / "first/h3", force=False, max_scenes=1, duration=8,
                            max_tokens=8192, repair_attempts=1, temperature=.38, spatial_plan=spatial)
     result = step.process_chapter(chapter_input(refs), refs, None, "model", args)

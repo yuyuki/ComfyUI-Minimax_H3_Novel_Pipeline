@@ -167,7 +167,7 @@ def test_location_alias_views_and_coverage_across_nodes(tmp_path, monkeypatch):
         gid = south_id if n == 10 else north_id
         assert request["chapter_id"] == cid
         assert request["approved_visible_location_ids"] == [gid]
-        assert schema["schema"]["properties"]["location_id"]["enum"] == [gid]
+        assert schema["schema"]["properties"]["location_id"]["enum"] == ["", gid]
         spatial_calls.append(n)
         fields = {key: [] if spec["type"] == "array" else "Unknown" for key, spec in spatial_continuity._FIELDS.items()}
         return {**fields, "location_id": cid if spatial_calls == [4] else gid}
@@ -178,7 +178,7 @@ def test_location_alias_views_and_coverage_across_nodes(tmp_path, monkeypatch):
     assert [p["location_id"] for p in plan["chapters"][cid]["sequences"]] == [north_id] * 6 + [south_id]
     invalid = deepcopy(plan)
     invalid["chapters"][cid]["sequences"][0]["location_id"] = cid
-    with pytest.raises(ValueError, match="consolidated location ID"):
+    with pytest.raises(ValueError, match="eligible location"):
         spatial_continuity.validate_plan(invalid, registry)
 
     def h3_reply(client, model, system, user, schema, *settings):
@@ -238,8 +238,10 @@ def test_location_alias_views_and_coverage_across_nodes(tmp_path, monkeypatch):
     entity = next(e for e in damaged["entities"] if e["global_id"] == north_id)
     del entity["visual_reference"]["scenes"][cid]["8"]
     del entity["timeline"][cid]["8"]
+    damaged_plan = deepcopy(plan)
+    damaged_plan['staging_fingerprint'] = spatial_continuity.staging_fingerprint(damaged)
     params["out_dir"] = "h3_gaps"
-    result = GenerateH3PromptsNode().run(damaged, config, [chapter], spatial_continuity=plan, **params)["result"][0]
+    result = GenerateH3PromptsNode().run(damaged, config, [chapter], spatial_continuity=damaged_plan, **params)["result"][0]
     directory = tmp_path / config["run_folder"] / params["out_dir"] / cid
     entries = {entry["sequence"]: entry for entry in result["chapters"][0]["outputs"]}
     for n, reason in [(7, "missing_scene_binding"), (8, "spatial_location_not_approved")]:

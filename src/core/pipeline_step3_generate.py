@@ -1685,14 +1685,15 @@ def _process_chapter(chapter, refs, client, model, args) -> dict[str, Any]:
     excluded_images = {item["global_id"] for item in visual_designs.get("entities", [])
                        if item.get("exclude_image", False)}
     continuity_states: list[dict[str, Any]] = []
-    if sequence_plans:
+    if spatial_plan is not None:
         for scene in scenes:
-            continuity_states.append({
-                "sequence_plan": sequence_plans[scene.sequence],
+            state = {}
+            if scene.sequence in sequence_plans:
+                state = {"sequence_plan": sequence_plans[scene.sequence],
                 "instruction": "This plan spans the full sequence. Initial entities apply at its start; "
                                "final entities apply at its end. Follow only the current scene's events, "
-                               "carrying intermediate state from previous final prompts. Do not anticipate later actions.",
-            })
+                               "carrying intermediate state from previous final prompts. Do not anticipate later actions."}
+            continuity_states.append(state)
 
     entries: list[dict[str, Any]] = []
     previous_prompts: list[dict[str, Any]] = []
@@ -1719,7 +1720,7 @@ def _process_chapter(chapter, refs, client, model, args) -> dict[str, Any]:
                 "entities": [design for design in visual_designs.get("entities", [])
                              if design["global_id"] in scene_ids],
             }
-        if getattr(args, "resume_scene_files", False):
+        if getattr(args, "resume_scene_files", False) and not (spatial_plan is not None and scene.sequence not in sequence_plans):
             resumed = resume_scene_files(confined_path(chapter_id, resume_cache_dir.parent), chapter_dir,
                                          confined_path(chapter_id, resume_cache_dir), i, scene, bindings, args)
             if resumed is not None:
@@ -1835,6 +1836,9 @@ def _process_chapter(chapter, refs, client, model, args) -> dict[str, Any]:
                 print(f"    {warning}")
 
         checks = [metadata_checks[scene.sequence]] if scene.sequence in metadata_checks else []
+        if spatial_plan is not None and scene.sequence not in sequence_plans:
+            checks.append({"stage": "spatial_advice", "status": "incomplete", "reason": "missing_advice",
+                           "message": "Spatial advice is unavailable for this sequence; the adaptation and bindings remain authoritative."})
         continuity_errors, continuity_repairs = [], 0
         status = "blocked_by_format" if not validation.ok else "not_required"
         if review_required and validation.ok:
