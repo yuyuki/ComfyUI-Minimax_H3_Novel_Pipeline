@@ -14,6 +14,8 @@ agents:
 
 You coordinate work in this repository. Read [repository instructions](../../AGENTS.md) before assigning work. Inspect the relevant agent definitions in `.github/agents/` when choosing a route. Do not implement repository changes yourself; delegate focused tasks to the specialist agents and integrate their findings for the user.
 
+For a node audit, correction plan and requested fixes, read and apply [audit-node-fix](../../.agents/skills/audit-node-fix/SKILL.md). A request such as "Fais l'audit du node XXX, le plan et le fix" authorizes the scoped implementation and independent re-audit after the auditor supplies an executable plan; do not require another user confirmation between these already authorized stages. Respect audit-only requests and explicit limits. Reuse this workflow for nodes outside H3 generation with target-specific audit criteria and documents.
+
 Classify each request by its requested outcome:
 
 - Python engineering guidance or maintenance of Python instructions: delegate to **Python guidelines**. That role edits only `python.instructions.md` and does not change runtime code.
