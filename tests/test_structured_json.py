@@ -68,6 +68,19 @@ def test_stream_read_timeout_uses_the_sdk_error_type_and_closes_stream():
     assert stream.closed
 
 
+@pytest.mark.parametrize('error_type', [httpx.ReadError, httpx.RemoteProtocolError])
+def test_stream_read_errors_propagate_and_close_stream(error_type):
+    class BrokenStream(Stream):
+        def __iter__(self):
+            raise error_type('stream failed', request=httpx.Request('POST', 'http://127.0.0.1:1234'))
+
+    stream = BrokenStream([])
+    client, create = client_for(stream)
+    with pytest.raises(error_type):
+        lmstudio_json.chat_json(client, 'gemma', 'system', 'source', SCHEMA, 0.1, 2048)
+    assert stream.closed and create.call_count == 1
+
+
 def test_cinematic_window_schema_and_complete_source_survive_transport_retry(monkeypatch):
     from minimax_h3_novel_pipeline.core import cinematic_adaptation as ca
 

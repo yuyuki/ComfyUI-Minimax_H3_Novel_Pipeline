@@ -121,6 +121,8 @@ def test_settings_recompute_only_affected_stages(scope, monkeypatch, cinematic_r
                           repair_attempts=1, refine_camera=True, camera_thinking=False,
                           review_thinking=False, temperature=.38,
                           spatial_plan={"chapters": {"chapter": {"sequences": [{"sequence": 1}]}}})
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+    stamp_spatial_plan(scope.spatial_plan, refs)
     monkeypatch.setattr(step, "prepare_cinematic_scene", metadata_scene)
     monkeypatch.setattr(step, "build_bindings", lambda *a: {"subjects": [{"global_id": "hero"}], "audio": []})
     generation, camera = Mock(return_value="draft"), Mock(return_value=("camera wording", []))

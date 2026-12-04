@@ -22,6 +22,8 @@ def inputs(tmp_path, monkeypatch, cinematic_registry):
                                   "source_observations": [{"state": "Calls for help"}]}])
     spatial = {"source_digest": "source-v1", "chapters": {"chapter": {"sequences": [
         {"sequence": 1, "initial_entities": [{"entity_id": "hero", "evidence": "inferred", "world_position": "unknown"}]}]}}}
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+    stamp_spatial_plan(spatial, refs)
     return dict(refs=refs, chapter_id="chapter", sequences=sequences, spatial_plan=spatial,
                 period="1922 is adaptation context", cache_dirs=[tmp_path / "first/h3/.cache/chapter"],
                 catalog_for=catalog, dependencies={"builder": "v1"})
@@ -86,6 +88,10 @@ def test_actual_upstream_changes_invalidate_even_with_unchanged_source_digest(in
         monkeypatch.setattr(evidence, "VERSION", evidence.VERSION + 1)
     else:
         inputs["force"] = True
+    if change in {"phase", "source", "name", "design"}:
+        with pytest.raises(ValueError, match="stale"):
+            evidence.prepare(**inputs)
+        inputs["spatial_plan"]["staging_fingerprint"] = evidence.staging_fingerprint(inputs["refs"])
     _, status = evidence.prepare(**inputs)
     assert status["status"] == "compiled"
     assert inputs["catalog_for"].call_count == 2
@@ -123,7 +129,7 @@ def test_cancelled_compilation_never_writes_a_complete_bundle(inputs, monkeypatc
     assert not (inputs["cache_dirs"][0] / "evidence_bundle.json").exists()
 
 
-@pytest.mark.parametrize("change", ["stale", "duplicate", "missing"])
+@pytest.mark.parametrize("change", ["stale", "duplicate", "unknown"])
 def test_invalid_spatial_provenance_is_rejected_before_cache_reuse(inputs, change):
     evidence.prepare(**inputs)
     if change == "stale":
@@ -132,10 +138,48 @@ def test_invalid_spatial_provenance_is_rejected_before_cache_reuse(inputs, chang
         rows = inputs["spatial_plan"]["chapters"]["chapter"]["sequences"]
         rows.append(deepcopy(rows[0]))
     else:
-        inputs["spatial_plan"]["chapters"]["chapter"]["sequences"] = []
+        inputs["spatial_plan"]["chapters"]["chapter"]["sequences"][0]["sequence"] = 999
     with pytest.raises(ValueError, match="spatial evidence"):
         evidence.prepare(**inputs)
     assert inputs["catalog_for"].call_count == 1
+
+
+def test_missing_spatial_advice_is_a_valid_partial_plan(inputs):
+    inputs["spatial_plan"]["chapters"]["chapter"]["sequences"] = []
+    bundle, _ = evidence.prepare(**inputs)
+    assert bundle['sequences'][0]['spatial_plan'] is None
+
+
+def test_partial_spatial_advice_keeps_missing_scene_and_marks_review_incomplete(tmp_path, monkeypatch, cinematic_registry):
+    from types import SimpleNamespace
+    from minimax_h3_novel_pipeline.core import pipeline_step3_generate as step
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+
+    monkeypatch.setattr(path_access, 'storage_root', lambda kind: tmp_path)
+    refs = cinematic_registry(tmp_path / 'chapter.txt')
+    template = refs['chapter_timelines']['chapter']['sequences'][0]
+    refs['chapter_timelines']['chapter']['sequences'] = [
+        {**deepcopy(template), 'sequence': n, 'adaptation': {**template['adaptation'], 'event': f'Event {n}'}}
+        for n in (1, 2, 3)]
+    plan = stamp_spatial_plan({'chapters': {'chapter': {'sequences': [
+        {'sequence': 1}, {'sequence': 3}]}}}, refs)
+    args = SimpleNamespace(out_dir=tmp_path / 'h3', force=False, max_scenes=0, duration=8,
+                           max_tokens=8192, repair_attempts=0, spatial_plan=plan)
+    captured = []
+    monkeypatch.setattr(step, 'prepare_cinematic_scene', metadata_scene)
+    monkeypatch.setattr(step, 'build_bindings', lambda *a: {'subjects': [], 'audio': [], 'picture_input_order': []})
+    monkeypatch.setattr(step, 'generate_prompt', lambda client, model, scene, bindings, duration, args, continuity:
+                        captured.append((scene.sequence, scene.visual_event, deepcopy(continuity))) or 'draft')
+    monkeypatch.setattr(step, 'validate_prompt', lambda *a: step.Validation(True, [], 400))
+    monkeypatch.setattr(step, 'check_prompt_continuity', lambda *a: [])
+    monkeypatch.setattr(step, 'save_scene', lambda *a: {'subject_count': 0, 'picture_count': 0, 'audio_count': 0})
+    result = step.process_chapter(chapter_input(refs), refs, None, 'model', args)
+    assert [row[:2] for row in captured] == [(1, 'Event 1'), (2, 'Event 2'), (3, 'Event 3')]
+    assert 'sequence_plan' not in captured[1][2] and 'instruction' not in captured[1][2]
+    entry = result['outputs'][1]
+    report = json.loads((args.out_dir / 'chapter' / entry['diagnostics_file']).read_text(encoding='utf-8'))
+    assert report['continuity_review']['status'] == 'incomplete'
+    assert any(check['reason'] == 'missing_advice' for check in report['checks'])
 
 
 def test_chapter_reuses_compiled_evidence_for_all_scenes_and_resume(tmp_path, monkeypatch, cinematic_registry):

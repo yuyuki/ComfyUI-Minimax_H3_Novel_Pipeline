@@ -7,7 +7,7 @@ import pytest
 
 from minimax_h3_novel_pipeline.core import path_access, util
 from minimax_h3_novel_pipeline.nodes.load_spatial_continuity import LoadSpatialContinuityNode as Loader
-from minimax_h3_novel_pipeline.nodes.spatial_continuity import _FIELDS
+from minimax_h3_novel_pipeline.nodes.spatial_continuity import _FIELDS, staging_fingerprint
 from tests.test_path_access import link_to
 
 
@@ -17,10 +17,12 @@ def saved_plan(tmp_path, monkeypatch):
     fields = {k: [] if v['type'] == 'array' else 'unknown' for k, v in _FIELDS.items()}
     fields['location_id'] = ''
     camera = {k: fields.pop(k) for k in list(fields) if k.startswith('camera_')}
-    plan = {'schema_version': 'minimax-spatial-continuity.v2', 'source_digest': 'original',
+    fields.pop('warnings')
+    plan = {'schema_version': 'minimax-spatial-continuity.v3', 'source_digest': 'original',
             'chapters': {'chapter': {'sequences': [{'sequence': 1, 'camera': camera, **fields}]}}}
     registry = {'schema_version': util.REGISTRY_SCHEMA, 'timeline_version': util.REFERENCE_TIMELINE_VERSION, 'source_digest': 'original',
                 'chapter_timelines': {'chapter': {'sequences': [{'sequence': 1}]}}}
+    plan['staging_fingerprint'] = staging_fingerprint(registry)
     path = tmp_path / 'spatial_continuity.json'
     path.write_text(json.dumps(plan), encoding='utf-8')
     return path, plan, registry

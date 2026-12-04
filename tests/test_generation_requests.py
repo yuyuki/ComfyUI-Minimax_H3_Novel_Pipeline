@@ -269,6 +269,8 @@ def test_review_failure_resumes_generation_and_each_completed_evidence_batch(set
         {"sequence": i, "source": "evidence " * (300 + i), "adaptation": {
             "initialState": "Before", "event": f"event {i}", "endingState": "After"}} for i in range(1, 5)]
     args.spatial_plan["chapters"]["chapter"]["sequences"] = [{"sequence": i} for i in range(1, 5)]
+    from tests.cinematic_generation_helpers import stamp_spatial_plan
+    stamp_spatial_plan(args.spatial_plan, refs)
     # Allow the complete review instructions plus one evidence record, while
     # still forcing multiple batches for the resume/interruption assertions.
     monkeypatch.setattr(continuity_context, "REQUEST_BYTES", 18000)
@@ -317,6 +319,9 @@ def test_review_failure_resumes_generation_and_each_completed_evidence_batch(set
     assert len(seen) == before  # Complete cached prompts still validate without LLM calls.
     # Changing future evidence invalidates the final prompt and affected review requests.
     refs["chapter_timelines"]["chapter"]["sequences"][-1]["source"] = "Changed future evidence."
+    with pytest.raises(ValueError, match="stale"):
+        step.process_chapter(chapter_input(refs), refs, client, "gemma", args)
+    stamp_spatial_plan(args.spatial_plan, refs)
     step.process_chapter(chapter_input(refs), refs, client, "gemma", args)
     assert len(seen) > before
     assert any(item["source_excerpt"] == "Changed future evidence."

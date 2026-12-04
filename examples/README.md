@@ -63,7 +63,12 @@ Its paths start at `output/minimax_h3_novel` and must stay within that root.
    relative `$schema` link for editor validation. Keep both files together when
    editing a copy. Load Spatial Continuity validates against the bundled schema.
    Each sequence is planned with the entire chapter visible, including distant
-   future constraints, initial/final entity positions, camera, evidence and warnings.
+   future constraints, initial/final entity positions, camera and evidence. Warnings
+   and incomplete checks are saved separately in `spatial_continuity.diagnostics.json`.
+   Missing sequence entries mean that no spatial advice was available for that sequence.
+   An attempt that produces no advice saves a separate timestamped
+   `spatial_continuity.failure.*.diagnostics.json` and leaves any earlier plan and
+   its diagnostic untouched. Compare attempt timestamps when reviewing old failures.
    Generate uses this plan during scene planning and prompt generation, and reviews
    final prompts even with the toggle off. Rerun Spatial Continuity after consolidation changes.
    To edit the plan manually, save a corrected JSON file inside
@@ -71,9 +76,9 @@ Its paths start at `output/minimax_h3_novel` and must stay within that root.
    Continuity**, set `spatial_path` to that file or its folder, and connect the
    same `consolidated_references` used by Generate. Connect the loader's
    `spatial_continuity` output to Generate instead of the planning node.
-   The loader preserves edits, validates the v2 structure and source digest,
+   The loader preserves edits, validates the v3 structure and staging fingerprint,
    and reloads changed file contents on the next execution without LM Studio.
-   Keep chapter/sequence IDs and `source_digest` intact; edit positions, camera,
+   Keep chapter/sequence IDs, `source_digest` and `staging_fingerprint` intact; edit positions, camera,
    states and evidence. A folder path looks for `spatial_continuity.json`.
    Set `duration` in Cinematic Chapter Adapter to the length of each scene. Set
    `max_shots` to your desired limit (1 by default; a shot needs at least 2.5s).
