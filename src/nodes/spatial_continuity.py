@@ -6,9 +6,12 @@ facts to constrain earlier placement without pulling future actions backward.
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
 import json
+from uuid import uuid4
 
 from jsonschema import Draft202012Validator
+from httpx import ReadError, RemoteProtocolError
 from openai import APIConnectionError, InternalServerError, RateLimitError
 from typing import Any
 
@@ -172,7 +175,29 @@ class SpatialContinuityNode:
             raise ValueError("Consolidated references have no chapter_timelines.")
         if not isinstance(lmstudio_config, dict):
             raise TypeError("Connect LM Studio Configuration.")
+        tasks = []
+        for chapter_id, timeline in timelines.items():
+            sequences = timeline.get("sequences") if isinstance(timeline, dict) else None
+            if not isinstance(sequences, list) or not sequences or any(not isinstance(s, dict) for s in sequences):
+                raise ValueError(f"{chapter_id}: malformed sequences.")
+            sequence_ids = [seq.get("sequence") for seq in sequences]
+            if any(type(s) is not int or s < 1 for s in sequence_ids) or len(set(sequence_ids)) != len(sequence_ids):
+                raise ValueError(f"{chapter_id}: invalid or duplicate sequence IDs.")
+            for sequence in sequences:
+                label = f"{chapter_id} sequence {sequence['sequence']}"
+                if not isinstance(sequence.get("source"), str):
+                    raise ValueError(f"{label}: source must be a string.")
+                adaptation = sequence.get("adaptation")
+                phases = ("initialState", "event", "endingState")
+                if not isinstance(adaptation, dict) or any(not isinstance(adaptation.get(p), str) for p in phases):
+                    raise ValueError(f"{label}: adaptation requires initialState, event and endingState strings.")
+                if not any(adaptation[p].strip() for p in phases):
+                    raise ValueError(f"{label}: adaptation must not be empty.")
+            ordered = sorted(resolve_chapter(timeline)["sequences"], key=lambda seq: seq["sequence"])
+            tasks.append((chapter_id, timeline, sequence_ids, ordered))
         lmstudio_config = {**lmstudio_config, "thinking": bool(thinking)}
+        started = datetime.now(timezone.utc)
+        attempt_id = f"{started.strftime('%Y%m%dT%H%M%S%fZ')}-{uuid4().hex}"
         output = stage_output(lmstudio_config, out_dir)
         output.mkdir(parents=True, exist_ok=True)
         pipeline = lmstudio_pipeline.load("generate")
@@ -184,17 +209,8 @@ class SpatialContinuityNode:
         kinds = {entity["global_id"]: entity["entity_type"]
                  for entity in consolidated_references.get("entities", [])}
         diagnostics: list[dict[str, Any]] = []
-        tasks = [(chapter_id, timeline) for chapter_id, timeline in timelines.items()]
         with client:
-            for chapter_id, timeline in progress.steps(tasks):
-                sequences = timeline.get("sequences") if isinstance(timeline, dict) else None
-                if not isinstance(sequences, list) or not sequences or any(not isinstance(s, dict) for s in sequences):
-                    raise ValueError(f"{chapter_id}: malformed sequences.")
-                sequence_ids = [seq.get("sequence") for seq in sequences]
-                if any(type(s) is not int or s < 1 for s in sequence_ids) or len(set(sequence_ids)) != len(sequence_ids):
-                    raise ValueError(f"{chapter_id}: invalid or duplicate sequence IDs.")
-                sequences = resolve_chapter(timeline)["sequences"]
-                ordered = sorted(sequences, key=lambda seq: seq["sequence"])
+            for chapter_id, timeline, sequence_ids, ordered in progress.steps(tasks):
                 planned: list[dict[str, Any]] = []
                 previous = None
                 for sequence in ordered:
@@ -221,7 +237,8 @@ class SpatialContinuityNode:
                             answer = chat_json(client, model, _SYSTEM,
                                                json.dumps(request, ensure_ascii=False),
                                                schema, float(temperature), int(max_tokens))
-                        except (StructuredOutputError, APIConnectionError, InternalServerError, RateLimitError, ConnectionError, TimeoutError) as error:
+                        except (StructuredOutputError, APIConnectionError, InternalServerError, RateLimitError,
+                                ReadError, RemoteProtocolError, ConnectionError, TimeoutError) as error:
                             lmstudio_pipeline.comfy_interrupt_check()
                             diagnostics.append({"chapter": chapter_id, "sequence": seq_id, "stage": "spatial_advice",
                                                 "status": "incomplete", "reason": type(error).__name__,
@@ -263,7 +280,9 @@ class SpatialContinuityNode:
                     elif answer["location_id"] not in approved:
                         diagnostics.append({"chapter": chapter_id, "sequence": seq_id, "stage": "location_identity",
                                             "status": "incomplete", "reason": "location_not_scene_approved",
-                                            "message": "The selected chapter location has no approved visible occurrence in this sequence."})
+                                            "location_id": answer["location_id"],
+                                            "message": "The selected chapter location has no approved visible occurrence in this sequence. "
+                                                       "Review the source evidence before relying on this location."})
                     for entity in answer["initial_entities"] + answer["final_entities"]:
                         entity["canonical_name"] = names.get(entity["entity_id"], "")
                     previous = {
@@ -285,10 +304,16 @@ class SpatialContinuityNode:
             "staging_fingerprint": staging_fingerprint(consolidated_references),
             "chapters": chapters,
         }
-        util.save_json(output / "spatial_continuity.diagnostics.json", {"checks": diagnostics})
         if not any(chapter["sequences"] for chapter in chapters.values()):
-            raise ValueError("Spatial Continuity produced no valid advice; see spatial_continuity.diagnostics.json.")
+            failure_path = output / f"spatial_continuity.failure.{attempt_id}.diagnostics.json"
+            util.save_json(failure_path, {"attempt_started_at": started.isoformat(),
+                                         "attempt_finished_at": datetime.now(timezone.utc).isoformat(),
+                                         "status": "incomplete", "main_output": None, "checks": diagnostics})
+            raise ValueError(f"Spatial Continuity produced no valid advice; see {failure_path}.")
         validate_plan(payload, consolidated_references)
+        util.save_json(output / "spatial_continuity.diagnostics.json", {
+            "attempt_started_at": started.isoformat(), "attempt_finished_at": datetime.now(timezone.utc).isoformat(),
+            "checks": diagnostics})
         export_schema(output, "spatial_continuity")
         util.save_json(output / "spatial_continuity.json", payload)
         rendered = json.dumps(payload, ensure_ascii=False, indent=2)

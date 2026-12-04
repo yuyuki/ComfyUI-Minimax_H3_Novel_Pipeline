@@ -141,6 +141,111 @@ chapter is not silently accepted as the current location. Validate the same
 fixtures through both node response and edited-plan loader/H3 paths, and retain
 the existing scene-local missing-binding diagnostic test.
 
+## SC-P02A — Keep a failed attempt's diagnostic distinct from an older result
+
+**Priority:** high. **Dependencies:** SC-P02. **Affected:**
+`src/nodes/spatial_continuity.py` and focused spatial/loader tests.
+
+The post-fix code writes the shared diagnostic before checking whether any
+advice was retained (`spatial_continuity.py:284-286`). When a previous plan and
+diagnostic already exist in the same output directory, an entirely failed
+second run overwrites the previous diagnostic while leaving the previous plan
+in place. With unchanged inputs, the loader can still accept that plan, so the
+new diagnostic can appear to describe the earlier successful result.
+
+Keep the existing plan and its associated diagnostic unchanged when a new
+attempt retains no advice. Write a separate clearly labelled failure diagnostic,
+for example `spatial_continuity.failure.diagnostics.json`, identifying the
+failed attempt, its time, and that no main output belongs to that attempt. Its
+file-write errors must propagate. Make the attempt chronology clear even if a
+later successful run leaves an older failure diagnostic in place. Do not delete
+or silently overwrite saved user data to handle this case.
+
+**Acceptance:** in a temporary directory, first create a valid plan and its
+sidecar, then run again against the same registry with every advisory request
+failing. The second call raises, records an incomplete failure in the separate
+file, and leaves the earlier plan and its sidecar byte-identical and correctly
+associated. A failure writing the failure diagnostic propagates. Also check a
+first-ever all-failed attempt and a subsequent successful run.
+
+## SC-P02B — Recover narrowly identified streaming read failures
+
+**Priority:** medium. **Dependencies:** SC-P02. **Affected:**
+`src/nodes/spatial_continuity.py` and focused spatial/transport tests.
+
+The OpenAI SDK's synchronous stream passes through `response.iter_bytes()`;
+the shared `lmstudio_json.chat_json` converts `httpx.TimeoutException` but
+re-raises other stream exceptions (`src/core/lmstudio_json.py:277-288`).
+Installed HTTPX defines `ReadError` and `RemoteProtocolError` under
+`HTTPError`, rather than the built-in `ConnectionError`. The node's current
+recoverable exception tuple therefore misses those two specific read failures.
+
+Handle those named transient advisory failures at the existing per-sequence
+boundary, without catching the entire HTTPX hierarchy or altering the shared
+transport. Preserve interruption checks, authentication/configuration errors,
+invalid source/schema, and filesystem failures. Keep failure reasons sanitized.
+
+**Acceptance:** offline mocks raising each of `httpx.ReadError` and
+`httpx.RemoteProtocolError` during one sequence retain earlier valid advice,
+record the affected scene as incomplete, and allow later independent work.
+Exercise a representative SDK stream path as well as the node boundary, and
+verify that authentication, cancellation, invalid source/schema, unsupported
+configuration and filesystem errors still propagate.
+
+## SC-P02C — Validate source and adaptation before spatial model work
+
+**Priority:** high. **Dependencies:** SC-P02. **Affected:**
+`src/nodes/spatial_continuity.py` (`run`) and focused spatial tests.
+
+A current-schema marker does not itself validate chapter content
+(`src/core/util.py:23-30`), and the post-fix Spatial node accepts a sequence
+without an `adaptation` in its own test fixture. Current consolidation and its
+loader both call `cinematic_references.parse_chapters`; that parser requires a
+string `source` and string `initialState`, `event` and `endingState`, with at
+least one phase nonblank (`src/core/cinematic_references.py:89-103`). Selected
+narrative proposals have their own existing stricter validation.
+
+Preflight every consolidated chapter in Spatial `run` before issuing any
+spatial model request, and reject invalid input as an input error rather than
+classifying it as a recoverable advisory failure. Reuse the applicable existing
+validation where practicable, without imposing nonblank text in each individual
+phase. Preserve Spatial's existing sorted handling of otherwise valid, unique
+sequence IDs. This authorized correction does not change `validate_plan` or
+the input contracts of Generate H3 and Load Spatial.
+
+**Acceptance:** a missing/non-string source, missing/non-string phase, or three
+blank phases in any chapter fails before the first spatial model call; a
+chapter with one nonblank phase remains valid. Existing selected-choice rules,
+valid unsorted sequence handling, cancellation and filesystem errors remain
+intact. Update mock fixtures to represent valid consolidated sequences.
+
+**Remaining boundary:** a registry constructed outside Consolidate and Load
+Consolidated can still be passed directly to Load Spatial with a matching
+fingerprint and malformed timeline; `validate_plan` does not independently
+validate every adaptation. Document this limit; changing the other nodes is
+outside the explicitly authorized scope.
+
+## SC-P04A — Diagnose an unapproved chapter-level location fallback
+
+**Priority:** medium. **Dependencies:** SC-P04. **Affected:**
+`src/nodes/spatial_continuity.py` and focused spatial/location tests.
+
+The post-fix candidate policy can offer a chapter-seen location when the
+current sequence has no approved visible location (`spatial_continuity.py:89-94`).
+If the model selects that fallback, the current diagnostic condition at
+`:259-262` emits no location check. Record a scene-addressed incomplete
+diagnostic stating that the selected location lacks an approved visible
+occurrence and that its source evidence should be checked. Distinguish a
+missing observation from a demonstrated contradiction; avoid claiming a
+conflict where none was established. Preserve the selected usable advice and
+H3's independent location-coverage check.
+
+**Acceptance:** with no approved occurrence for the scene, a location seen
+elsewhere in the chapter remains selectable but emits an English incomplete
+check with the chapter, sequence and entity ID. An approved scene location
+remains usable and bound; an empty ID remains valid when unresolved. Verify
+the node sidecar independently of H3 and retain H3's missing-binding tests.
+
 ## SC-P05 — Resolve shared provider-policy conflict (SC-F06; not executable here)
 
 **Priority:** medium. **Dependencies:** explicit cross-cutting product scope and

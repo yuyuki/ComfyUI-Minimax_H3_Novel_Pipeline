@@ -192,6 +192,46 @@ task. **Confidence: high from source; no provider call was made.**
   (`spatial_continuity.py:35-54`); whether it remains justified and subordinate
   to each authored transition requires scene-specific review, not a universal
   rule that future information must always be ignored.
-- No live LM Studio, provider, ComfyUI workflow, or full regression suite was
-  run. The adjacent implementation plan specifies offline regressions and
-  preserves security and cancellation boundaries.
+- At the initial audit, no live LM Studio, provider, ComfyUI workflow, or full
+  regression suite had been run. The post-fix checks below record subsequent
+  offline validation.
+
+## Independent post-fix review — 2026-12-04
+
+The MiniMax H3 auditor and architect independently inspected the actual changes
+from `22c5176`, including the subsequent working-tree corrections, the schema,
+loader and H3 consumers, representative tests, and generated architecture.
+CodeGraph reported an up-to-date Python index; cross-file references remain
+best-effort. The original findings above describe the pre-fix state.
+
+| Step | Decision | Evidence and limits |
+|---|---|---|
+| SC-P01 | Satisfied | `generation_evidence.py:16-22` hashes resolved ordered chapters, references, entities and applicable designs; `spatial_continuity.py:100-107` and `generation_evidence.py:39-46` check it. The v3 schema and old-format regeneration error are explicit. Manual edits remain loadable (`tests/test_load_spatial_continuity.py:29-40`); changed staging inputs are rejected before evidence-cache reuse (`tests/test_generation_evidence.py:70-97,132-144`). Architecture was regenerated and checked. |
+| SC-P02 | Satisfied within the authorized node scope | Recoverable advisory failures omit the affected scene and clear its previous state/camera; valid advice and independent chapters remain (`spatial_continuity.py:223-275`; `tests/test_spatial_continuity.py:387-435`). H3 accepts partial plans, records `missing_advice` as incomplete and avoids completed-scene reuse for a missing plan (`pipeline_step3_generate.py:1688-1703,1723-1725,1838-1841`; `tests/test_generation_evidence.py:147-182`). Warnings are separate from the plan. Non-advisory propagation is covered at the node and shared-helper levels, including the source preflight below. |
+| SC-P02A | Satisfied | A failed attempt writes its own timestamped, explicitly unassociated diagnostic and leaves earlier success files untouched (`spatial_continuity.py:307-317`; `tests/test_spatial_continuity.py:481-542`). The test covers prior/no prior result, a later success and failure-sidecar write errors. |
+| SC-P02B | Satisfied | Only the named HTTPX stream-read exceptions were added to the existing recoverable boundary (`spatial_continuity.py:240-242`). Node-level tests retain other scenes and sanitize messages (`tests/test_spatial_continuity.py:545-570`); the shared transport test injects each exception into a simulated stream and checks it is propagated and closed (`tests/test_structured_json.py:71-82`). Authentication/configuration exclusions were also inspected in the exception boundary; there was no live provider call. |
+| SC-P02C | Satisfied within the authorized node scope | Every chapter's original source and adaptation are checked before `resolve_chapter` and client creation (`spatial_continuity.py:178-205`). Tests cover malformed later chapters, invalid base adaptations with a valid selected choice, an allowed empty phase, and previously supported unsorted IDs (`tests/test_spatial_continuity.py:14-71,289-313`). |
+| SC-P03 | Satisfied | Per-response and edited-plan validation now both check the chapter's actual evidence addresses (`spatial_continuity.py:75-89,123-130,247-266`). The `[1,3]` regression corrects invalid source `2` before carrying state (`tests/test_spatial_continuity.py:356-385`); existing future-evidence and schema checks remain. |
+| SC-P04 and SC-P04A | Satisfied | Generation and edited-plan validation share `location_candidates`; the empty ID remains available (`spatial_continuity.py:92-97,131-133,220-222`). An unapproved chapter fallback receives a scene-addressed incomplete diagnostic with its location ID (`:280-285`; `tests/test_spatial_continuity.py:455-478`). Existing location-binding and H3 coverage tests remain in the full suite. |
+| SC-P05 | Outside this correction | The separate provider-policy conflict SC-F06 was not changed or retested through a live service. |
+
+`source_digest` remains a second, intentional catalog-provenance check in
+addition to the staging fingerprint. A changed catalog digest therefore makes
+the plan stale even if the model-visible staging projection is unchanged;
+fields outside both checks do not do so. This preserves the existing provenance
+contract and is distinct from a change in the staging fingerprint.
+
+The authorized preflight is limited to Spatial `run`. A caller that constructs
+a malformed registry outside Consolidate and Load Consolidated can still supply
+it directly to Load Spatial with a matching fingerprint; `validate_plan` does
+not independently validate every source/adaptation phase. The regular
+consolidation paths validate those phases. This boundary and the separate
+provider issue remain outside the approved fix scope.
+
+Bob ran the final Python 3.12 suite outside the sandbox:
+`python -m pytest -q -p no:cacheprovider --basetemp "$env:TEMP/minimax-spatial-20261204-bob-accept-c46a" --tb=short -rs`.
+Result: **1358 passed, 3 skipped, 111 subtests passed**. The three skips were
+Windows symlink creation failures with WinError 1314. `ruff check --no-cache .`
+and `python tools/generate_architecture.py --check` passed. No live LM Studio,
+provider, ComfyUI workflow or rendered-video check was performed; fidelity and
+the meaning of each model-generated warning remain unverified at runtime.

@@ -66,6 +66,9 @@ Its paths start at `output/minimax_h3_novel` and must stay within that root.
    future constraints, initial/final entity positions, camera and evidence. Warnings
    and incomplete checks are saved separately in `spatial_continuity.diagnostics.json`.
    Missing sequence entries mean that no spatial advice was available for that sequence.
+   An attempt that produces no advice saves a separate timestamped
+   `spatial_continuity.failure.*.diagnostics.json` and leaves any earlier plan and
+   its diagnostic untouched. Compare attempt timestamps when reviewing old failures.
    Generate uses this plan during scene planning and prompt generation, and reviews
    final prompts even with the toggle off. Rerun Spatial Continuity after consolidation changes.
    To edit the plan manually, save a corrected JSON file inside
